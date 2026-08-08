@@ -1,56 +1,66 @@
-# Welcome to your Expo app 👋
+# DayQuest Frontend
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo (React Native) client for DayQuest — daily quests, video feed, and social features.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Quick start
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+| Command | Description |
+| --- | --- |
+| `npm start` / `npx expo start` | Start Metro / Expo Dev Tools |
+| `npm run android` | Run on Android |
+| `npm run ios` | Run on iOS simulator (macOS) |
+| `npm run web` | Run in the browser |
+| `npm run lint` | ESLint via `expo lint` |
 
-### Other setup steps
+Use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) for camera, video, and notifications. Expo Go is limited for those native APIs.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Project structure
 
-## Learn more
+```
+src/
+├── app/                 # Expo Router screens (file-based)
+│   ├── (auth)/          # Login, register, verify, reset
+│   ├── (tabs)/          # Home (quest), video feed, profile
+│   ├── camera.tsx
+│   ├── camera-publish.tsx
+│   ├── settings.tsx
+│   ├── reminders.tsx
+│   ├── follows.tsx
+│   ├── user/[username].tsx
+│   └── video/[uuid].tsx
+├── components/          # UI, video, quest, profile
+├── constants/           # API, theme, fonts, legal
+├── hooks/
+└── lib/
+    ├── api/             # Client, quest / user / video services
+    ├── auth/            # Session + auth context
+    ├── native/          # Optional native modules
+    └── notifications/   # Quest reminders + prefs
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+## Features
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- Daily quest + reroll + camera / library capture
+- Video feed + detail
+- Auth (login / register / email verify / password reset)
+- Profile, follows, settings, local reminders
+- Dark-first theming
 
-## Join the community
+## Platforms
 
-Join our community of developers creating universal apps.
+Android · iOS · Web. Primary targets: Android & iOS (dev client).
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Contributing
+
+Take an issue → work on a branch → open a pull request. Direct pushes to `main` are not allowed.
+
+Details: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## License
+
+See [LICENSE](LICENSE).
