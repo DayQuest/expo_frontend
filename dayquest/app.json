@@ -6,12 +6,15 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "dayquest",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.dayquestios.social.media.app",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "DayQuest needs camera access to record your quest video.",
+        "NSMicrophoneUsageDescription": "DayQuest needs microphone access to record audio with your quest video.",
+        "NSPhotoLibraryUsageDescription": "DayQuest needs photo library access to pick a quest video."
       }
     },
     "android": {
@@ -22,7 +25,14 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.dayquest_social_media_app.dayquest"
+      "package": "com.dayquest_social_media_app.dayquest",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE"
+      ]
     },
     "web": {
       "output": "static",
@@ -36,6 +46,25 @@
           "backgroundColor": "#208AEF",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "DayQuest needs photo library access to pick a quest video.",
+          "cameraPermission": "DayQuest needs camera access to record your quest video.",
+          "microphonePermission": "DayQuest needs microphone access to record audio with your quest video."
+        }
+      ],
+      "expo-sharing",
+      "./plugins/with-local-notifications-only.js",
+      [
+        "expo-notifications",
+        {
+          "color": "#0C0C0C",
+          "defaultChannel": "quest_reminders",
+          "enableBackgroundRemoteNotifications": false
         }
       ]
     ],

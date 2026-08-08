@@ -1,0 +1,73 @@
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type RefreshControlProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Palette, Spacing } from '@/constants/theme';
+
+type ScreenProps = {
+  children: React.ReactNode;
+  scroll?: boolean;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+  /** When false, skip SafeAreaView (parent already handles insets). */
+  safeArea?: boolean;
+};
+
+export function Screen({
+  children,
+  scroll = false,
+  style,
+  contentStyle,
+  refreshControl,
+  safeArea = true,
+}: ScreenProps) {
+  const body = scroll ? (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, contentStyle]}
+      showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}>
+      {children}
+    </ScrollView>
+  ) : (
+    <View style={[styles.content, contentStyle]}>{children}</View>
+  );
+
+  const framed = (
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {body}
+    </KeyboardAvoidingView>
+  );
+
+  if (!safeArea) {
+    return <View style={[styles.safe, style]}>{framed}</View>;
+  }
+
+  return <SafeAreaView style={[styles.safe, style]}>{framed}</SafeAreaView>;
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: Palette.base,
+  },
+  flex: {
+    flex: 1,
+  },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.three,
+  },
+});

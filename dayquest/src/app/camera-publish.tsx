@@ -1,0 +1,249 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AppText } from '@/components/ui/app-text';
+import { Button } from '@/components/ui/button';
+import { Screen } from '@/components/ui/screen';
+import { TextField } from '@/components/ui/text-field';
+import { LocalVideoPreview } from '@/components/video/local-preview';
+import { Palette, Radius, Spacing } from '@/constants/theme';
+import { uploadVideo } from '@/lib/api/video-upload';
+import { firstParam } from '@/lib/route-params';
+
+type PublishParams = {
+  uri?: string;
+  fileName?: string;
+  fileSize?: string;
+  questUuid?: string;
+  questTitle?: string;
+  questDescription?: string;
+};
+
+export default function CameraPublishScreen() {
+  const params = useLocalSearchParams<PublishParams>();
+  const uri = firstParam(params.uri);
+  const fileName = firstParam(params.fileName) || 'quest.mp4';
+  const questUuid = firstParam(params.questUuid);
+  const questTitle = firstParam(params.questTitle);
+  const questDescription = firstParam(params.questDescription);
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [hashtagInput, setHashtagInput] = useState('');
+  const [hashtags, setHashtags] = useState<string[]>([]);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  const fileSize = useMemo(() => {
+    const n = Number(firstParam(params.fileSize));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }, [params.fileSize]);
+
+  const addHashtag = () => {
+    const tag = hashtagInput.trim().toLowerCase().replace(/^#/, '');
+    if (!tag || hashtags.includes(tag)) return;
+    setHashtags((prev) => [...prev, tag]);
+    setHashtagInput('');
+  };
+
+  const onPublish = async () => {
+    setError(null);
+    setSuccess(false);
+    let invalid = false;
+    if (!title.trim()) {
+      setTitleError('Title is required');
+      invalid = true;
+    } else setTitleError(null);
+    if (!description.trim()) {
+      setDescriptionError('Description is required');
+      invalid = true;
+    } else setDescriptionError(null);
+    if (!questUuid || questUuid === 'NONE') {
+      setError('Missing quest id — go back and start the quest again.');
+      invalid = true;
+    }
+    if (invalid || !uri) return;
+
+    setLoading(true);
+    setProgress(0);
+    try {
+      const result = await uploadVideo(uri, title, description, {
+        fileName,
+        fileSize,
+        hashtags,
+        questUuid,
+        onProgress: setProgress,
+      });
+
+      if (result.status === 'completed') {
+        setSuccess(true);
+        setTimeout(() => {
+          // Replace onto quest tab so focus refresh can reload completion state
+          router.replace('/(tabs)');
+        }, 1200);
+      } else {
+        setError(result.errorMessage ?? 'Upload failed');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!uri) {
+    return (
+      <Screen contentStyle={styles.screen}>
+        <AppText variant="mediumHeader">Missing video</AppText>
+        <Button label="Go back" onPress={() => router.back()} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen scroll contentStyle={styles.screen}>
+      <Button
+        label="Back"
+        variant="subtle"
+        size="small"
+        fullWidth={false}
+        disabled={loading}
+        onPress={() => router.back()}
+      />
+
+      <View style={styles.preview}>
+        <LocalVideoPreview uri={uri} />
+      </View>
+
+      {(questTitle || questDescription) && (
+        <View style={styles.questCard}>
+          <AppText variant="smallBody" tone="body">
+            Completing
+          </AppText>
+          <AppText variant="mediumHeader">{questTitle}</AppText>
+          <AppText variant="normalBody" tone="body">
+            {questDescription}
+          </AppText>
+          {__DEV__ && questUuid ? (
+            <AppText variant="smallBody" tone="body">
+              questUuid: {questUuid}
+            </AppText>
+          ) : null}
+        </View>
+      )}
+
+      {!questUuid || questUuid === 'NONE' ? (
+        <AppText variant="smallBody" style={styles.error}>
+          Quest id missing — publish is blocked. Restart from Start quest.
+        </AppText>
+      ) : null}
+
+      <View style={styles.form}>
+        <TextField
+          label="Title"
+          value={title}
+          onChangeText={setTitle}
+          error={titleError}
+          editable={!loading}
+        />
+        <TextField
+          label="Description"
+          value={description}
+          onChangeText={setDescription}
+          error={descriptionError}
+          editable={!loading}
+          multiline
+          style={styles.multiline}
+        />
+        <TextField
+          label="Hashtag"
+          value={hashtagInput}
+          onChangeText={setHashtagInput}
+          editable={!loading}
+          onSubmitEditing={addHashtag}
+          placeholder="adventure"
+        />
+        {hashtagInput.trim() ? (
+          <Button label="Add hashtag" variant="outline" size="small" onPress={addHashtag} />
+        ) : null}
+        {hashtags.length > 0 ? (
+          <View style={styles.tags}>
+            {hashtags.map((tag) => (
+              <Button
+                key={tag}
+                label={`#${tag}`}
+                variant="subtle"
+                size="small"
+                fullWidth={false}
+                onPress={() => setHashtags((prev) => prev.filter((t) => t !== tag))}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {loading ? (
+          <AppText variant="smallBody" tone="body">
+            Uploading… {Math.round(progress * 100)}%
+          </AppText>
+        ) : null}
+        {error ? (
+          <AppText variant="smallBody" style={styles.error}>
+            {error}
+          </AppText>
+        ) : null}
+        {success ? (
+          <AppText variant="smallBody" style={styles.success}>
+            Uploaded — returning home…
+          </AppText>
+        ) : null}
+
+        <Button
+          label="Publish"
+          loading={loading}
+          disabled={!questUuid || questUuid === 'NONE'}
+          onPress={onPublish}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    gap: Spacing.three,
+    paddingBottom: Spacing.six,
+  },
+  preview: {
+    height: 280,
+    borderRadius: Radius.card,
+    overflow: 'hidden',
+    backgroundColor: Palette.scnd,
+  },
+  questCard: {
+    backgroundColor: Palette.prim,
+    borderRadius: Radius.card,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  form: {
+    gap: Spacing.three,
+  },
+  multiline: {
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  tags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  error: {
+    color: '#E57373',
+  },
+  success: {
+    color: '#81C784',
+  },
+});
