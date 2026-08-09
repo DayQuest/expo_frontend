@@ -1,5 +1,5 @@
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -21,7 +21,15 @@ type ResetParams = {
  */
 export default function ResetPasswordScreen() {
   const params = useLocalSearchParams<ResetParams>();
-  const [token, setToken] = useState('');
+  const linkToken = (Array.isArray(params.token) ? params.token[0] : params.token)?.trim() ?? '';
+
+  const [token, setToken] = useState(linkToken);
+  const [seenLinkToken, setSeenLinkToken] = useState(linkToken);
+  if (linkToken !== seenLinkToken) {
+    setSeenLinkToken(linkToken);
+    if (linkToken) setToken(linkToken);
+  }
+
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [tokenError, setTokenError] = useState<string | null>(null);
@@ -30,11 +38,6 @@ export default function ResetPasswordScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formInfo, setFormInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    const fromLink = Array.isArray(params.token) ? params.token[0] : params.token;
-    if (fromLink?.trim()) setToken(fromLink.trim());
-  }, [params.token]);
 
   const onSubmit = async () => {
     setFormError(null);

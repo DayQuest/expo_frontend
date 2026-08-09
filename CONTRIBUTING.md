@@ -25,4 +25,12 @@ npm install
 npx expo start
 ```
 
+Quality checks (same as CI):
+
+```bash
+npm run typecheck
+npm run lint
+npm run doctor
+```
+
 See [README.md](README.md) for scripts and project layout.

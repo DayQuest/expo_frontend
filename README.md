@@ -15,7 +15,9 @@ npx expo start
 | `npm run android` | Run on Android |
 | `npm run ios` | Run on iOS simulator (macOS) |
 | `npm run web` | Run in the browser |
-| `npm run lint` | ESLint via `expo lint` |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript (`tsc --noEmit`) |
+| `npm run doctor` | Expo dependency health check |
 
 Use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) for camera, video, and notifications. Expo Go is limited for those native APIs.
 

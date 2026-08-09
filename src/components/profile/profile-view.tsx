@@ -53,8 +53,15 @@ export function ProfileView({ username }: ProfileViewProps) {
     return videos.reduce((sum, v) => sum + (v.upvotes - v.downvotes), 0);
   }, [videos]);
 
-  const load = useCallback(async () => {
+  const loadKey = `${isSelf}:${username ?? ''}`;
+  const [activeLoadKey, setActiveLoadKey] = useState(loadKey);
+  if (loadKey !== activeLoadKey) {
+    setActiveLoadKey(loadKey);
+    setLoading(true);
     setError(null);
+  }
+
+  const load = useCallback(async () => {
     try {
       const resolved = await UserService.resolveProfile({
         username: isSelf ? null : username,
@@ -87,9 +94,46 @@ export function ProfileView({ username }: ProfileViewProps) {
   }, [isSelf, username]);
 
   useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const resolved = await UserService.resolveProfile({
+          username: isSelf ? null : username,
+          self: isSelf,
+        });
+        if (cancelled) return;
+        if (!resolved) {
+          setError('Profile not found.');
+          setProfile(null);
+          return;
+        }
+
+        setProfile(resolved.profile);
+        setUuid(resolved.uuid);
+
+        const name = resolved.profile.username ?? username ?? '';
+        const [followerCount, streakValue, isFollowing] = await Promise.all([
+          name ? UserService.countFollowers(name) : Promise.resolve(0),
+          isSelf ? UserService.getStreak(resolved.uuid) : Promise.resolve(0),
+          isSelf ? Promise.resolve(false) : UserService.isFollowed(resolved.uuid),
+        ]);
+        if (cancelled) return;
+        setFollowers(followerCount);
+        setStreak(streakValue);
+        setFollowed(isFollowing);
+      } catch {
+        if (!cancelled) setError('Could not load profile.');
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSelf, username]);
 
   const onFollowToggle = async () => {
     if (!uuid || followBusy || isSelf) return;

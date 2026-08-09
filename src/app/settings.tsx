@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -36,24 +36,27 @@ export default function SettingsScreen() {
   const [likesEnabled, setLikesEnabled] = useState(true);
   const [marketingEnabled, setMarketingEnabled] = useState(false);
 
-  const loadNotificationPrefs = useCallback(async () => {
-    const [push, morning, follower, likes, marketing] = await Promise.all([
-      NotificationPrefs.getPushEnabled(),
-      NotificationPrefs.getMorningQuestEnabled(),
-      NotificationPrefs.getNewFollowerEnabled(),
-      NotificationPrefs.getLikesCommentsEnabled(),
-      NotificationPrefs.getMarketingEnabled(),
-    ]);
-    setPushEnabled(push);
-    setMorningEnabled(morning);
-    setFollowerEnabled(follower);
-    setLikesEnabled(likes);
-    setMarketingEnabled(marketing);
-  }, []);
-
   useEffect(() => {
-    loadNotificationPrefs();
-  }, [loadNotificationPrefs]);
+    let cancelled = false;
+    (async () => {
+      const [push, morning, follower, likes, marketing] = await Promise.all([
+        NotificationPrefs.getPushEnabled(),
+        NotificationPrefs.getMorningQuestEnabled(),
+        NotificationPrefs.getNewFollowerEnabled(),
+        NotificationPrefs.getLikesCommentsEnabled(),
+        NotificationPrefs.getMarketingEnabled(),
+      ]);
+      if (cancelled) return;
+      setPushEnabled(push);
+      setMorningEnabled(morning);
+      setFollowerEnabled(follower);
+      setLikesEnabled(likes);
+      setMarketingEnabled(marketing);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const applyReminderSync = async () => {
     const result = await syncQuestReminders();

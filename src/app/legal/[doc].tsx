@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -21,37 +21,60 @@ export default function LegalDocumentScreen() {
   const [body, setBody] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [activeDocId, setActiveDocId] = useState(docId);
 
-  const load = useCallback(async () => {
-    if (!meta) {
-      setError('Unknown document.');
-      setLoading(false);
-      return;
-    }
-
+  if (docId !== activeDocId) {
+    setActiveDocId(docId);
+    setBody('');
     setLoading(true);
     setError(null);
-    try {
-      const response = await fetch(meta.apiPath);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = (await response.text()).trim();
-      if (!text) throw new Error('Empty document');
-      setBody(text);
-    } catch {
-      setError('Could not load document.');
-      setBody('');
-    } finally {
-      setLoading(false);
-    }
-  }, [meta]);
+  }
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+
+    (async () => {
+      if (!meta) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setError('Unknown document.');
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const response = await fetch(meta.apiPath);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const text = (await response.text()).trim();
+        if (!text) throw new Error('Empty document');
+        if (!cancelled) setBody(text);
+      } catch {
+        if (!cancelled) {
+          setError('Could not load document.');
+          setBody('');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [meta, retryCount]);
 
   const openWeb = async () => {
     if (!meta) return;
     await WebBrowser.openBrowserAsync(meta.webFallback);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    setError(null);
+    setBody('');
+    setRetryCount((count) => count + 1);
   };
 
   return (
@@ -76,7 +99,7 @@ export default function LegalDocumentScreen() {
           <AppText variant="normalBody" tone="body">
             {error}
           </AppText>
-          <Button label="Retry" size="medium" variant="outline" onPress={load} />
+          <Button label="Retry" size="medium" variant="outline" onPress={retry} />
           <Button label="Open in browser" size="medium" onPress={openWeb} />
         </View>
       ) : null}

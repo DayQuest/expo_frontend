@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Animated, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
@@ -35,7 +35,7 @@ export function FeedItem({
   onToast,
 }: FeedItemProps) {
   const [heartVisible, setHeartVisible] = useState(false);
-  const heartScale = useRef(new Animated.Value(0)).current;
+  const [heartScale] = useState(() => new Animated.Value(0));
   const [busyDownload, setBusyDownload] = useState(false);
 
   const pulseHeart = () => {

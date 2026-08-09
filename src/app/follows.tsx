@@ -43,19 +43,25 @@ export default function FollowsScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listTab, setListTab] = useState(tab);
+  if (tab !== listTab) {
+    setListTab(tab);
+    setIds([]);
+    setPage(0);
+    setHasMore(true);
+    setLoading(true);
+    setError(null);
+  }
 
   const load = useCallback(
     async (nextTab: TabKey, nextPage: number, append: boolean) => {
       if (!uuid) {
+        await Promise.resolve();
         setError('Missing user.');
         setLoading(false);
         return;
       }
       if (append) setLoadingMore(true);
-      else {
-        setLoading(true);
-        setError(null);
-      }
 
       try {
         const batch =
@@ -81,10 +87,36 @@ export default function FollowsScreen() {
   );
 
   useEffect(() => {
-    setIds([]);
-    setHasMore(true);
-    load(tab, 0, false);
-  }, [tab, load]);
+    let cancelled = false;
+    (async () => {
+      if (!uuid) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setError('Missing user.');
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const batch =
+          tab === 'followers'
+            ? await UserService.listFollowers(uuid, 0, PAGE_SIZE)
+            : await UserService.listFollowing(uuid, 0, PAGE_SIZE);
+        if (cancelled) return;
+        setHasMore(batch.length >= PAGE_SIZE);
+        setPage(0);
+        setIds(batch);
+      } catch {
+        if (!cancelled) setError('Could not load list.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, uuid]);
 
   return (
     <Screen safeArea contentStyle={styles.screen}>

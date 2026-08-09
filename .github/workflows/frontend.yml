@@ -2,16 +2,27 @@ name: Expo Frontend
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: expo-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  EXPO_NO_TELEMETRY: 1
 
 jobs:
   check:
     name: Frontend Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -26,8 +37,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify ESLint is installed
+        run: node -e "require.resolve('eslint'); require('fs').accessSync('eslint.config.js')"
+
+      - name: Typecheck
+        run: npm run typecheck
+
       - name: Lint
         run: npm run lint
 
-      - name: Typecheck
-        run: npx tsc --noEmit
+      - name: Expo Doctor
+        continue-on-error: true
+        run: npm run doctor

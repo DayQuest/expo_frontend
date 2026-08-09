@@ -50,15 +50,20 @@ export default function VideoScreen() {
   const [toast, setToast] = useState<string | null>(null);
 
   const loadingMoreRef = useRef(false);
+  const [feedTab, setFeedTab] = useState(tab);
+  if (tab !== feedTab) {
+    setFeedTab(tab);
+    setActiveIndex(0);
+    setVideos([]);
+    setLoading(true);
+    setError(null);
+  }
 
   const loadFeed = useCallback(async (nextTab: FeedTab, append = false) => {
     if (append) {
       if (loadingMoreRef.current) return;
       loadingMoreRef.current = true;
       setLoadingMore(true);
-    } else {
-      setLoading(true);
-      setError(null);
     }
 
     try {
@@ -94,10 +99,32 @@ export default function VideoScreen() {
   }, []);
 
   useEffect(() => {
-    setActiveIndex(0);
-    setVideos([]);
-    loadFeed(tab, false);
-  }, [tab, loadFeed]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const batch =
+          tab === 'foryou'
+            ? await VideoService.fetchForYou(10)
+            : await VideoService.fetchFollowing();
+        if (cancelled) return;
+        if (batch.length === 0) {
+          setError(
+            tab === 'foryou'
+              ? 'No videos in For You right now.'
+              : 'No videos from people you follow.',
+          );
+        }
+        setVideos(batch);
+      } catch {
+        if (!cancelled) setError('Could not load the video feed.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
 
   const current = videos[activeIndex];
 
@@ -201,10 +228,10 @@ export default function VideoScreen() {
     }
   };
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems[0];
     if (first?.index != null) setActiveIndex(first.index);
-  }).current;
+  }, []);
 
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const index = Math.round(e.nativeEvent.contentOffset.y / pageHeight);
