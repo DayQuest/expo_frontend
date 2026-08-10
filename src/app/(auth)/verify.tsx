@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,42 +7,69 @@ import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { Palette, Radius, Spacing } from '@/constants/theme';
-import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
+import { firstParam } from '@/lib/route-params';
 
+// Email-token verify (POST /auth/verify?token=...) — not a 6-digit code
 export default function VerifyScreen() {
-  const { refreshSession } = useAuth();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const params = useLocalSearchParams<{ email?: string; token?: string }>();
+  const emailFromRoute = firstParam(params.email) ?? '';
+  const tokenFromLink = firstParam(params.token)?.trim() ?? '';
 
-  const canSubmit = code.length === 6 && /^\d{6}$/.test(code);
+  const [token, setToken] = useState(tokenFromLink);
+  const [seenLinkToken, setSeenLinkToken] = useState(tokenFromLink);
+  if (tokenFromLink !== seenLinkToken) {
+    setSeenLinkToken(tokenFromLink);
+    if (tokenFromLink) setToken(tokenFromLink);
+  }
+
+  const [email, setEmail] = useState(emailFromRoute);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const canSubmit = token.trim().length > 0;
 
   const onVerify = async () => {
     setError(null);
+    setInfo(null);
     if (!canSubmit) {
-      setError('Enter the 6-digit verification code');
+      setError('Paste the verification token from your email');
       return;
     }
 
     setLoading(true);
     try {
-      const ok = await AuthService.verify(Number(code));
+      const ok = await AuthService.verify(token.trim());
       if (!ok) {
-        setError('Invalid verification code');
+        setError('Invalid or expired verification token');
         return;
       }
-
-      // Better than Flutter (which bounced back to login): keep session → tabs
-      await refreshSession();
-      const loggedIn = await AuthService.isLoggedIn();
-      if (loggedIn) {
-        router.replace('/(tabs)');
-      } else {
-        router.replace('/(auth)/login');
-      }
+      setInfo('Email verified. You can log in now.');
+      router.replace('/(auth)/login');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const onResend = async () => {
+    setError(null);
+    setInfo(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter the email used at registration to resend');
+      return;
+    }
+    setResending(true);
+    try {
+      const ok = await AuthService.resendVerification(email.trim());
+      if (!ok) {
+        setError('Could not resend verification email');
+        return;
+      }
+      setInfo('If that account exists and is unverified, a new email was sent.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -51,20 +78,28 @@ export default function VerifyScreen() {
       <View style={styles.hero}>
         <AppText variant="bigHeader">Verify email</AppText>
         <AppText variant="normalBody" tone="body">
-          Enter the 6-digit code we sent you.
+          Open the link in your email, or paste the verification token here.
         </AppText>
       </View>
 
       <View style={styles.sheet}>
         <TextField
-          label="Verification code"
-          keyboardType="number-pad"
-          maxLength={6}
-          value={code}
-          onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+          label="Verification token"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={token}
+          onChangeText={setToken}
           editable={!loading}
-          valid={canSubmit}
           onSubmitEditing={onVerify}
+        />
+
+        <TextField
+          label="Email (for resend)"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={email}
+          onChangeText={setEmail}
+          editable={!loading && !resending}
         />
 
         {error ? (
@@ -72,14 +107,20 @@ export default function VerifyScreen() {
             {error}
           </AppText>
         ) : null}
+        {info ? (
+          <AppText variant="smallBody" style={styles.info}>
+            {info}
+          </AppText>
+        ) : null}
 
+        <Button label="Verify" loading={loading} disabled={!canSubmit} onPress={onVerify} />
         <Button
-          label="Verify"
-          loading={loading}
-          disabled={!canSubmit}
-          onPress={onVerify}
+          label="Resend email"
+          variant="outline"
+          size="medium"
+          loading={resending}
+          onPress={onResend}
         />
-
         <Button
           label="Back to login"
           variant="outline"
@@ -108,5 +149,8 @@ const styles = StyleSheet.create({
   },
   error: {
     color: '#E57373',
+  },
+  info: {
+    color: Palette.body,
   },
 });

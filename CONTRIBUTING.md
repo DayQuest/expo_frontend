@@ -25,6 +25,8 @@ npm install
 npx expo start
 ```
 
+API defaults to production (`apiv2.dayquest.de`). For a local gateway, see `.env.example` and README.
+
 Quality checks (same as CI):
 
 ```bash

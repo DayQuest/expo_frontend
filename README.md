@@ -21,6 +21,28 @@ npx expo start
 
 Use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) for camera, video, and notifications. Expo Go is limited for those native APIs.
 
+## Backend / API
+
+Production defaults (no `.env` needed):
+
+- API: `https://apiv2.dayquest.de`
+- Algorithm: `https://algorithm.dayquest.de`
+- CDN: `https://cdn.dayquest.de/...`
+
+The client talks to the **microservice gateway** contract (`/auth`, `/users`, `/quests`, `/videos`, …) — not the legacy `/api/...` paths.
+
+For local backend (`backend-development` on gateway port `8080`), copy `.env.example` to `.env`:
+
+```bash
+EXPO_PUBLIC_API_BASE_URL=http://localhost:8080
+# Android emulator:
+# EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:8080
+```
+
+Restart Metro after changing env vars (`npx expo start -c`).
+
+**Cutover risk:** If live `apiv2.dayquest.de` still serves the old API, a Store build with this client will fail until the new backend is deployed behind that host. Develop/test against local gateway first.
+
 ## Project structure
 
 ```

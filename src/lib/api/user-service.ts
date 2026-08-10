@@ -1,4 +1,4 @@
-import { API_BASE_URL, USER_API_URL } from '@/constants/api';
+import { REPORT_API_URL, STREAK_API_URL, USER_API_URL, CDN_BADGE_URL, CDN_PROFILE_URL } from '@/constants/api';
 import { apiRequest, apiRequestOk } from '@/lib/api/client';
 import { AuthService } from '@/lib/auth/auth-service';
 import { parseFeedVideo, type FeedVideo } from '@/lib/models/video';
@@ -12,8 +12,8 @@ export type UserProfile = {
   [key: string]: unknown;
 };
 
-export const PROFILE_CDN = 'https://cdn.dayquest.de/profile-pictures';
-export const BADGE_CDN = 'https://cdn.dayquest.de/badges';
+export const PROFILE_CDN = CDN_PROFILE_URL;
+export const BADGE_CDN = CDN_BADGE_URL;
 
 export function profilePictureUrl(username: string) {
   return `${PROFILE_CDN}/${username}`;
@@ -43,7 +43,7 @@ export const UserService = {
     return Number.isFinite(n) ? n : 0;
   },
 
-  /** Returns user UUIDs (Flutter listFollowers). */
+  // Follower UUID page
   async listFollowers(userUuid: string, page = 0, size = 20): Promise<string[]> {
     if (!userUuid) return [];
     const raw = await apiRequest<unknown>(
@@ -53,7 +53,7 @@ export const UserService = {
     return raw.map((item) => String(item)).filter(Boolean);
   },
 
-  /** Returns user UUIDs (Flutter listFollowing). */
+  // Following UUID page
   async listFollowing(userUuid: string, page = 0, size = 20): Promise<string[]> {
     if (!userUuid) return [];
     const raw = await apiRequest<unknown>(
@@ -77,22 +77,28 @@ export const UserService = {
   },
 
   async getStreak(userUuid: string): Promise<number> {
-    const raw = await apiRequest<number | string>(`${API_BASE_URL}/api/streaks/get`, {
-      method: 'POST',
-      body: userUuid,
-    });
+    const raw = await apiRequest<number | string | { currentStreak?: number; streak?: number }>(
+      `${STREAK_API_URL}/user/${userUuid}`,
+    );
+    if (raw === null || raw === undefined) return 0;
+    if (typeof raw === 'object') {
+      const n = Number(raw.currentStreak ?? raw.streak ?? 0);
+      return Number.isFinite(n) ? n : 0;
+    }
     const n = typeof raw === 'number' ? raw : Number(raw);
     return Number.isFinite(n) ? n : 0;
   },
 
   async reportUser(userUuid: string, reason: string): Promise<boolean> {
-    return apiRequestOk(`${API_BASE_URL}/api/reports/create`, {
+    return apiRequestOk(`${REPORT_API_URL}`, {
       method: 'POST',
       body: {
         description: reason,
         entityId: userUuid,
         type: 'USER',
+        reason: 'OTHER',
       },
+      expectStatus: [200, 201],
     });
   },
 

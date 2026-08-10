@@ -1,7 +1,7 @@
-import { API_BASE_URL } from '@/constants/api';
+import { VIDEO_API_URL } from '@/constants/api';
 import { AuthService } from '@/lib/auth/auth-service';
 
-const UPLOAD_URL = `${API_BASE_URL}/api/videos/upload`;
+const UPLOAD_URL = `${VIDEO_API_URL}/upload`;
 const MAX_FILE_SIZE_MB = 100;
 const ALLOWED_EXTENSIONS = ['mp4', 'mov', 'avi', 'temp', 'm4v'];
 
@@ -30,8 +30,8 @@ function guessMime(ext: string) {
 }
 
 /**
- * Multipart upload mirroring Flutter VideoUploader (Dio → XHR for progress).
- * Does not send Content-Type: application/json — boundary must be set by runtime.
+ * Multipart upload with XHR progress.
+ * Omit JSON Content-Type so the runtime sets the multipart boundary.
  */
 export async function uploadVideo(
   videoUri: string,
@@ -41,7 +41,7 @@ export async function uploadVideo(
     fileName?: string;
     fileSize?: number | null;
     hashtags?: string[];
-    /** Daily quest being completed — required for server-side quest binding. */
+    // Daily quest bind when known
     questUuid?: string | null;
     onProgress?: ProgressCallback;
   },
@@ -74,8 +74,7 @@ export async function uploadVideo(
     type: guessMime(ext),
   } as unknown as Blob);
 
-  // Bind video to the daily quest being completed (Flutter omits this; server may
-  // also infer from the user's assigned quest — we send it explicitly when known).
+  // Quest bind when known
   if (questUuid && questUuid !== 'NONE') {
     formData.append('questUuid', questUuid);
   }
