@@ -14,13 +14,12 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [betaKey, setBetaKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const onRegister = async () => {
     setError(null);
-    if (!username.trim() || !email.trim() || !password || !betaKey.trim()) {
+    if (!username.trim() || !email.trim() || !password) {
       setError('Please fill in all fields');
       return;
     }
@@ -35,15 +34,10 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      const registered = await AuthService.register(
-        username.trim(),
-        email.trim(),
-        password,
-        betaKey.trim(),
-      );
+      const registered = await AuthService.register(username.trim(), email.trim(), password);
 
       if (registered === null) {
-        setError('Invalid beta key');
+        setError('Network error. Try again.');
         return;
       }
       if (!registered) {
@@ -51,18 +45,11 @@ export default function RegisterScreen() {
         return;
       }
 
-      // Flutter: register → login → email verification
-      const loggedIn = await AuthService.login(username.trim(), password);
-      if (loggedIn === null) {
-        setError('Registered, but network error on login. Try logging in.');
-        return;
-      }
-      if (!loggedIn) {
-        setError('Registered, but automatic login failed. Try logging in.');
-        return;
-      }
-
-      router.replace('/(auth)/verify');
+      // Verify required before login works
+      router.replace({
+        pathname: '/(auth)/verify',
+        params: { email: email.trim() },
+      });
     } finally {
       setLoading(false);
     }
@@ -73,7 +60,7 @@ export default function RegisterScreen() {
       <View style={styles.hero}>
         <AppText variant="bigHeader">Register</AppText>
         <AppText variant="normalBody" tone="body">
-          Join DayQuest with your beta key.
+          Create your DayQuest account. We will email a verification link.
         </AppText>
       </View>
 
@@ -111,13 +98,6 @@ export default function RegisterScreen() {
           onChangeText={setConfirmPassword}
           editable={!loading}
           valid={confirmPassword.length >= 8 && confirmPassword === password}
-        />
-        <TextField
-          label="Beta key"
-          autoCapitalize="none"
-          value={betaKey}
-          onChangeText={setBetaKey}
-          editable={!loading}
         />
 
         {error ? (

@@ -8,14 +8,27 @@ type RequestOptions = {
   headers?: Record<string, string>;
 };
 
-/**
- * Authenticated JSON client mirroring Flutter ApiService.getAuthHeaders + managedRequest.
- * Returns null on network failure or non-200 (unless expectStatus overrides).
- */
-export async function apiRequest<T = unknown>(
+type RequestResult = {
+  response: Response;
+  retried: boolean;
+};
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshOnce(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = AuthService.refreshAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function fetchWithAuth(
   url: string,
-  options: RequestOptions & { expectStatus?: number | number[] } = {},
-): Promise<T | null> {
+  options: RequestOptions,
+  allowRefresh: boolean,
+): Promise<RequestResult | null> {
   try {
     const authHeaders = await AuthService.getAuthHeaders();
     const response = await fetch(url, {
@@ -27,47 +40,55 @@ export async function apiRequest<T = unknown>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
 
-    const expected = options.expectStatus ?? 200;
-    const ok = Array.isArray(expected)
-      ? expected.includes(response.status)
-      : response.status === expected;
-
-    if (!ok) return null;
-
-    const text = await response.text();
-    if (!text) return null as T;
-
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      // Some endpoints return a raw string/number body
-      return text as unknown as T;
+    // One refresh + retry on 401
+    if (response.status === 401 && allowRefresh) {
+      const refreshed = await refreshOnce();
+      if (refreshed) {
+        const retry = await fetchWithAuth(url, options, false);
+        if (retry) return { ...retry, retried: true };
+      } else {
+        await AuthService.logout();
+      }
     }
+
+    return { response, retried: false };
   } catch {
     return null;
   }
 }
 
-/** Boolean endpoints: success = expected HTTP status (default 200) */
+function statusOk(status: number, expected: number | number[]) {
+  return Array.isArray(expected) ? expected.includes(status) : status === expected;
+}
+
+// Authenticated JSON — null on network / unexpected status
+export async function apiRequest<T = unknown>(
+  url: string,
+  options: RequestOptions & { expectStatus?: number | number[] } = {},
+): Promise<T | null> {
+  const result = await fetchWithAuth(url, options, true);
+  if (!result) return null;
+
+  const expected = options.expectStatus ?? 200;
+  if (!statusOk(result.response.status, expected)) return null;
+
+  const text = await result.response.text();
+  if (!text) return null as T;
+
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return text as unknown as T;
+  }
+}
+
+// Success = expected HTTP status
 export async function apiRequestOk(
   url: string,
   options: RequestOptions & { expectStatus?: number | number[] } = {},
 ): Promise<boolean> {
-  try {
-    const authHeaders = await AuthService.getAuthHeaders();
-    const response = await fetch(url, {
-      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
-      headers: {
-        ...authHeaders,
-        ...options.headers,
-      },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
-    const expected = options.expectStatus ?? 200;
-    return Array.isArray(expected)
-      ? expected.includes(response.status)
-      : response.status === expected;
-  } catch {
-    return false;
-  }
+  const result = await fetchWithAuth(url, options, true);
+  if (!result) return false;
+  const expected = options.expectStatus ?? 200;
+  return statusOk(result.response.status, expected);
 }

@@ -8,10 +8,11 @@ module.exports = defineConfig([
     ignores: ['dist/*', '.expo/*', 'node_modules/*'],
   },
   {
-    // Optional native modules are loaded via require() so Expo Go / web can degrade.
+    // Optional require() for native degrade paths
     files: [
       'src/lib/native/**/*.{js,ts,tsx}',
       'src/lib/storage.ts',
+      'src/lib/auth/secure-tokens.ts',
       'src/lib/api/download-service.ts',
       'src/lib/notifications/quest-reminders.ts',
     ],
