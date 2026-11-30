@@ -1,4 +1,9 @@
-import { ALGORITHM_URL, API_BASE_URL } from '@/constants/api';
+import {
+  ALGORITHM_URL,
+  COMMENT_API_URL,
+  REPORT_API_URL,
+  VIDEO_API_URL,
+} from '@/constants/api';
 import { apiRequest, apiRequestOk } from '@/lib/api/client';
 import { AuthService } from '@/lib/auth/auth-service';
 import { parseFeedVideo, type FeedVideo } from '@/lib/models/video';
@@ -21,9 +26,8 @@ function cleanVideoId(id: string) {
 async function getVideoDetails(videoId: string): Promise<FeedVideo | null> {
   const id = cleanVideoId(videoId);
   if (!id) return null;
-  const raw = await apiRequest<Record<string, unknown>>(`${API_BASE_URL}/api/videos/${id}`);
+  const raw = await apiRequest<Record<string, unknown>>(`${VIDEO_API_URL}/${id}`);
   if (!raw) {
-    // Minimal fallback so the feed can still attempt CDN playback
     return parseFeedVideo({ uuid: id, filePath: `${id}.mp4`, title: 'Recommended Video' });
   }
   return parseFeedVideo(raw);
@@ -49,7 +53,7 @@ async function fetchAlgorithmIds(count = 10): Promise<string[]> {
       return data.videos.map((item: unknown) => String(item)).filter(Boolean);
     }
     if (Array.isArray(data)) {
-      return data.map((item) => String(item)).filter(Boolean);
+      return data.map((item: unknown) => String(item)).filter(Boolean);
     }
     return [];
   } catch {
@@ -57,68 +61,81 @@ async function fetchAlgorithmIds(count = 10): Promise<string[]> {
   }
 }
 
+function pageContent(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === 'object' && Array.isArray((raw as { content?: unknown }).content)) {
+    return (raw as { content: unknown[] }).content;
+  }
+  return [];
+}
+
 export const VideoService = {
-  /** "For You" feed — algorithm IDs enriched with apiv2 video details */
+  // For You — algorithm IDs + video details
   async fetchForYou(count = 10): Promise<FeedVideo[]> {
     const ids = await fetchAlgorithmIds(count);
-    if (ids.length === 0) return [];
+    if (ids.length === 0) {
+      // Algorithm down — gateway list fallback
+      const raw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=0&size=${count}`);
+      return pageContent(raw)
+        .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
+        .filter((v) => v.uuid && v.uuid !== 'default_video');
+    }
 
     const detailed = await Promise.all(ids.slice(0, count).map((id) => getVideoDetails(id)));
     return detailed.filter((v): v is FeedVideo => Boolean(v));
   },
 
   async fetchFollowing(): Promise<FeedVideo[]> {
-    const raw = await apiRequest<unknown[]>(`${API_BASE_URL}/api/videos/following`);
-    if (!raw || !Array.isArray(raw)) return [];
-    return raw
+    // No /following route — recent videos fallback
+    const raw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=0&size=20`);
+    return pageContent(raw)
       .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
       .filter((v) => v.uuid && v.uuid !== 'default_video');
   },
 
   async vote(videoUuid: string, action: VoteAction): Promise<boolean> {
-    const uuid = await AuthService.getUserUUID();
-    if (!uuid) return false;
-
-    const isUnlike = action === 'unlike';
-    const isUndislike = action === 'undislike';
-    const isDislike = action === 'dislike' || isUndislike;
-    const path = isDislike ? 'dislike' : 'like';
-    const method = isUnlike || isUndislike ? 'DELETE' : 'POST';
-
-    return apiRequestOk(`${API_BASE_URL}/api/videos/${videoUuid}/${path}`, {
-      method,
-      body: { uuid },
+    const isUpvote = action === 'like' || action === 'unlike';
+    // Same vote type again toggles off
+    return apiRequestOk(`${VIDEO_API_URL}/${videoUuid}/vote?isUpvote=${isUpvote}`, {
+      method: 'POST',
     });
   },
 
   async getComments(videoUuid: string): Promise<VideoComment[]> {
-    const raw = await apiRequest<VideoComment[]>(
-      `${API_BASE_URL}/api/comments/get/${videoUuid}`,
-      { method: 'POST' },
-    );
-    return Array.isArray(raw) ? raw : [];
+    const raw = await apiRequest<unknown>(`${COMMENT_API_URL}/video/${videoUuid}?page=0&size=50`);
+    const items = pageContent(raw);
+    return items.map((item) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      return {
+        ...row,
+        username: row.username != null ? String(row.username) : undefined,
+        content: row.content != null ? String(row.content) : undefined,
+      };
+    });
   },
 
   async postComment(videoUuid: string, content: string): Promise<boolean> {
-    const userId = await AuthService.getUserUUID();
-    return apiRequestOk(`${API_BASE_URL}/api/comments/create`, {
+    return apiRequestOk(`${COMMENT_API_URL}`, {
       method: 'POST',
       body: {
         content,
-        userId,
-        videoId: videoUuid,
+        entityId: videoUuid,
+        entityType: 'VIDEO',
       },
+      expectStatus: [200, 201],
     });
   },
 
   async reportVideo(videoUuid: string, reason: string): Promise<boolean> {
-    return apiRequestOk(`${API_BASE_URL}/api/reports/create`, {
+    return apiRequestOk(`${REPORT_API_URL}`, {
       method: 'POST',
       body: {
         description: reason,
         entityId: videoUuid,
         type: 'VIDEO',
+        reason: 'OTHER',
       },
+      expectStatus: [200, 201],
     });
   },
 };
