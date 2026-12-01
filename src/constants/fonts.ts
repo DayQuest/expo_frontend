@@ -1,19 +1,14 @@
 /**
- * Instrument Sans loaded at runtime from Google Fonts (gstatic).
- * Avoids bundling large font packages when disk is constrained.
+ * Instrument Sans (SIL Open Font License), bundled with the app.
+ *
+ * Served from our own origin instead of fonts.gstatic.com: no visitor IPs go
+ * to Google (GDPR), and the font can't silently fall back to a system font
+ * when the Google request is slow or blocked.
  */
 
 export const INSTRUMENT_SANS_SOURCES = {
-  InstrumentSans_400Regular: {
-    uri: 'https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSTF-Qf1.ttf',
-  },
-  InstrumentSans_500Medium: {
-    uri: 'https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npST3-Qf1.ttf',
-  },
-  InstrumentSans_600SemiBold: {
-    uri: 'https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSQb_gf1.ttf',
-  },
-  InstrumentSans_700Bold: {
-    uri: 'https://fonts.gstatic.com/s/instrumentsans/v4/pximypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr-yp2JGEJOH9npSQi_gf1.ttf',
-  },
+  InstrumentSans_400Regular: require('../../assets/fonts/InstrumentSans_400Regular.ttf'),
+  InstrumentSans_500Medium: require('../../assets/fonts/InstrumentSans_500Medium.ttf'),
+  InstrumentSans_600SemiBold: require('../../assets/fonts/InstrumentSans_600SemiBold.ttf'),
+  InstrumentSans_700Bold: require('../../assets/fonts/InstrumentSans_700Bold.ttf'),
 } as const;
