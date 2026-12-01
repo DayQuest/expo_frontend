@@ -50,6 +50,8 @@ export async function uploadVideo(
     hashtags?: string[];
     // Daily quest bind when known
     questUuid?: string | null;
+    // Shown under the video in the feed
+    questTitle?: string | null;
     onProgress?: ProgressCallback;
   },
 ): Promise<UploadResult> {
@@ -105,6 +107,8 @@ export async function uploadVideo(
   // Quest bind when known
   if (questUuid && questUuid !== 'NONE') {
     formData.append('questUuid', questUuid);
+    const questTitle = String(options?.questTitle ?? '').trim();
+    if (questTitle) formData.append('questTitle', questTitle);
   }
 
   for (const tag of options?.hashtags ?? []) {

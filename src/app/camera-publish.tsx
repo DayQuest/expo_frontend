@@ -90,6 +90,7 @@ export default function CameraPublishScreen() {
         fileSize,
         hashtags,
         questUuid,
+        questTitle,
         onProgress: setProgress,
       });
 

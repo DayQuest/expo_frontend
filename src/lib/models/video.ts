@@ -28,6 +28,10 @@ function ensureMp4(name: string) {
   return name.includes('.') ? name : `${name}.mp4`;
 }
 
+function isPresignedStorageUrl(url: string) {
+  return /[?&]X-Amz-(Algorithm|Credential|Signature)=/i.test(url);
+}
+
 function stripExtension(name: string) {
   const base = basename(name);
   const idx = base.lastIndexOf('.');
@@ -56,11 +60,13 @@ export function parseFeedVideo(json: Record<string, unknown>): FeedVideo {
     (typeof json.videoId === 'string' && json.videoId) ||
     stripExtension(filename);
 
-  // Profile API often returns a full thumbnail URL; feed items usually do not.
-  const explicitThumb =
+  // video-service returns presigned storage URLs (an internal host browsers cannot
+  // reach, carrying an access key id); only a public URL is worth keeping.
+  const rawThumb =
     (typeof json.thumbnail === 'string' && json.thumbnail) ||
     (typeof json.thumbnailUrl === 'string' && json.thumbnailUrl) ||
     '';
+  const explicitThumb = isPresignedStorageUrl(rawThumb) ? '' : rawThumb;
   const explicitCdn =
     (typeof json.cdnUrl === 'string' && json.cdnUrl) ||
     (typeof json.url === 'string' && json.url) ||
@@ -79,9 +85,9 @@ export function parseFeedVideo(json: Record<string, unknown>): FeedVideo {
     downvotes: Number(json.downVotes ?? 0) || 0,
     username: String(json.username ?? 'Unknown'),
     questUuid: String(quest?.uuid ?? json.questUuid ?? 'NONE'),
-    questTitle: String(quest?.title ?? 'NONE'),
+    questTitle: String(quest?.title ?? json.questTitle ?? 'NONE'),
     questDescription: String(quest?.description ?? 'NONE'),
-    liked: Boolean(json.liked),
-    disliked: Boolean(json.disliked),
+    liked: Boolean(json.likedByUser ?? json.liked),
+    disliked: Boolean(json.dislikedByUser ?? json.disliked),
   };
 }
