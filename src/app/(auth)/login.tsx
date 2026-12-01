@@ -1,4 +1,4 @@
-import { Link, router, type Href } from 'expo-router';
+import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -23,7 +23,11 @@ export default function LoginScreen() {
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formInfo, setFormInfo] = useState<string | null>(null);
+  // Arriving from a successful email verification: say so, the verify screen is already gone.
+  const { verified } = useLocalSearchParams<{ verified?: string }>();
+  const [formInfo, setFormInfo] = useState<string | null>(
+    verified === '1' ? t('auth.verifySuccess') : null,
+  );
   const [loading, setLoading] = useState(false);
 
   const [showForgot, setShowForgot] = useState(false);

@@ -51,7 +51,7 @@ export default function VerifyScreen() {
         return;
       }
       setInfo(t('auth.verifySuccess'));
-      router.replace('/(auth)/login');
+      router.replace({ pathname: '/(auth)/login', params: { verified: '1' } });
     } finally {
       setLoading(false);
     }
