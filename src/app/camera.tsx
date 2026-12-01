@@ -176,7 +176,7 @@ export default function CameraScreen() {
       <View style={styles.hero}>
         <AppText variant="bigHeader">{t('camera.title')}</AppText>
         <AppText variant="normalBody" tone="body">
-          {t('camera.subtitle')}
+          {t(isWeb ? 'camera.subtitleWeb' : 'camera.subtitle')}
         </AppText>
       </View>
 

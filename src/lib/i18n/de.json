@@ -252,6 +252,7 @@
 
   "camera.title": "Quest aufnehmen",
   "camera.subtitle": "Nimm ein kurzes Video auf oder wähle eines aus deiner Mediathek.",
+  "camera.subtitleWeb": "Wähle eine kurze Videodatei von deinem Gerät.",
   "camera.missingQuestId": "Quest-ID fehlt — gehe zurück und tippe erneut auf „Quest starten“.",
   "camera.missingNativeModules": "Native Kameramodule fehlen. Erstelle den Dev Client mit EAS neu.",
   "camera.chooseVideoFile": "Videodatei wählen",

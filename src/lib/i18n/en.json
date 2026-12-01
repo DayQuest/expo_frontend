@@ -252,6 +252,7 @@
 
   "camera.title": "Capture quest",
   "camera.subtitle": "Record a short video or pick one from your library.",
+  "camera.subtitleWeb": "Pick a short video file from your device.",
   "camera.missingQuestId": "Quest id missing — go back and tap Start quest again.",
   "camera.missingNativeModules": "Native camera modules are missing. Rebuild the iOS Dev Client with EAS.",
   "camera.chooseVideoFile": "Choose video file",
