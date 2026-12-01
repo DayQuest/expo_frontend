@@ -25,6 +25,8 @@ export type QuestInfo = {
   videoCount?: number;
   createdAt?: string;
   liked?: boolean;
+  /** Only on GET /quests/daily: today's quest video is already uploaded. */
+  completedToday?: boolean;
   disliked?: boolean;
   [key: string]: unknown;
 };

@@ -181,6 +181,8 @@
   "quest.rerollLabel": "Reroll  {count}/3",
   "quest.rerollError": "Reroll fehlgeschlagen. Später erneut versuchen.",
   "quest.startQuest": "Quest starten",
+  "quest.doneToday": "Für heute erledigt. Dein Quest-Video ist online.",
+  "quest.postAnother": "Noch ein Video posten",
   "quest.missingIdToast": "Quest-ID fehlt — zum Aktualisieren ziehen und erneut versuchen.",
   "quest.menuLabel": "Quest-Menü",
   "quest.reportQuest": "Quest melden",

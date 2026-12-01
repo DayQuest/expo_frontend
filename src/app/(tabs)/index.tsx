@@ -92,6 +92,8 @@ function YourQuest() {
   const [reportReason, setReportReason] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // Today's quest video is already up: say so instead of inviting a reroll.
+  const questDone = !isGuest && Boolean(questInfo?.completedToday);
 
   const load = useCallback(
     async (opts?: { soft?: boolean }) => {
@@ -288,7 +290,16 @@ function YourQuest() {
         </AppText>
       ) : null}
 
-      {remainingRerolls > 0 ? (
+      {questDone ? (
+        <View style={[styles.doneBadge, { borderColor: palette.success }]}>
+          <MaterialIcons name="check-circle" size={20} color={palette.success} />
+          <AppText variant="normalBody" tone="success">
+            {t('quest.doneToday')}
+          </AppText>
+        </View>
+      ) : null}
+
+      {remainingRerolls > 0 && !questDone ? (
         <Button
           label={t('quest.rerollLabel', { count: remainingRerolls })}
           variant="outline"
@@ -302,8 +313,8 @@ function YourQuest() {
       ) : null}
 
       <Button
-        label={t('quest.startQuest')}
-        variant="primary"
+        label={questDone ? t('quest.postAnother') : t('quest.startQuest')}
+        variant={questDone ? 'outline' : 'primary'}
         icon="add-a-photo"
         disabled={!questInfo}
         onPress={startQuest}
@@ -474,6 +485,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
     paddingVertical: Spacing.four,
+  },
+  doneBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Radius.field,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
   },
   reroll: {
     alignSelf: 'center',
