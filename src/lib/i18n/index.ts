@@ -20,13 +20,16 @@ export function isSupportedLanguage(value: unknown): value is SupportedLanguage 
   return value === 'de' || value === 'en';
 }
 
+/** German first: English only when the device clearly asks for it. */
+export const DEFAULT_LANGUAGE: SupportedLanguage = 'de';
+
 export function normalizeLocale(locale: string | null | undefined): SupportedLanguage {
-  if (!locale) return 'en';
+  if (!locale) return DEFAULT_LANGUAGE;
   const normalized = locale.trim().toLowerCase();
-  if (normalized === 'de' || normalized.startsWith('de-') || normalized.startsWith('de_')) {
-    return 'de';
+  if (normalized === 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
+    return 'en';
   }
-  return 'en';
+  return DEFAULT_LANGUAGE;
 }
 
 export function detectDeviceLanguage(): SupportedLanguage {
@@ -59,7 +62,7 @@ export function detectDeviceLanguage(): SupportedLanguage {
     }
   }
 
-  return 'en';
+  return DEFAULT_LANGUAGE;
 }
 
 export function translate(

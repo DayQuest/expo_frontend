@@ -54,8 +54,10 @@ describe('i18n translation and locale detection', () => {
     expect(normalizeLocale('de-DE')).toBe('de');
     expect(normalizeLocale('de_AT')).toBe('de');
     expect(normalizeLocale('en-US')).toBe('en');
-    expect(normalizeLocale('fr-FR')).toBe('en');
-    expect(normalizeLocale(undefined)).toBe('en');
+    expect(normalizeLocale('fr-FR')).toBe('de');
+    expect(normalizeLocale('en')).toBe('en');
+    expect(normalizeLocale('en_GB')).toBe('en');
+    expect(normalizeLocale(undefined)).toBe('de');
   });
 
   it('persists and loads stored language preference', async () => {

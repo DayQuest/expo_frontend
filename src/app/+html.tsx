@@ -17,7 +17,7 @@ export default function Root({ children }: PropsWithChildren) {
     'Every day brings a new quest. Record short videos, discover the community, and build your streak.';
 
   return (
-    <html lang="en">
+    <html lang="de">
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />

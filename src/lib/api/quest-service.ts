@@ -1,5 +1,6 @@
 import { COMMENT_API_URL, QUEST_API_URL, REPORT_API_URL, USER_API_URL } from '@/constants/api';
 import { apiRequest, apiRequestOk } from '@/lib/api/client';
+import { getActiveLanguage, type SupportedLanguage } from '@/lib/i18n';
 
 export type QuestSortBy = 'createdAt' | 'score' | 'likes';
 
@@ -15,6 +16,9 @@ export type QuestInfo = {
   creatorUsername?: string;
   title?: string;
   description?: string;
+  /** English translation (title/description are German first). */
+  titleEn?: string | null;
+  descriptionEn?: string | null;
   likes?: number;
   dislikes?: number;
   score?: number;
@@ -32,6 +36,22 @@ export type QuestComment = {
   createdAt?: string;
 };
 
+/**
+ * Quests are German first. In English mode show the English translation when
+ * the quest has one; otherwise keep the original text (user suggestions are
+ * stored in whatever language they were written in).
+ */
+export function localizeQuest<T extends QuestInfo | null>(
+  quest: T,
+  language: SupportedLanguage = getActiveLanguage(),
+): T {
+  if (!quest || language !== 'en') return quest;
+  const titleEn = typeof quest.titleEn === 'string' ? quest.titleEn.trim() : '';
+  if (!titleEn) return quest;
+  const descriptionEn = typeof quest.descriptionEn === 'string' ? quest.descriptionEn.trim() : '';
+  return { ...quest, title: titleEn, description: descriptionEn || quest.description };
+}
+
 function pageContent(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw;
   if (raw && typeof raw === 'object' && Array.isArray((raw as { content?: unknown }).content)) {
@@ -48,17 +68,17 @@ export const QuestService = {
 
   // Assigned daily quest for current user
   async fetchQuest(): Promise<QuestInfo | null> {
-    return apiRequest<QuestInfo>(`${QUEST_API_URL}/daily`);
+    return localizeQuest(await apiRequest<QuestInfo>(`${QUEST_API_URL}/daily`));
   },
 
   // Guest-safe public quest preview (random -> top -> list)
   async fetchGuestQuest(): Promise<QuestInfo | null> {
     const random = await apiRequest<QuestInfo>(`${QUEST_API_URL}/random`);
-    if (random?.uuid) return random;
+    if (random?.uuid) return localizeQuest(random);
 
     const top = await apiRequest<QuestInfo[] | unknown>(`${QUEST_API_URL}/top?limit=1`);
     if (Array.isArray(top) && top[0]) {
-      return top[0] as QuestInfo;
+      return localizeQuest(top[0] as QuestInfo);
     }
 
     const listed = await this.listQuests(0, 1);
@@ -76,7 +96,7 @@ export const QuestService = {
     );
     if (!raw) return null;
     if (!Array.isArray(raw)) return null;
-    return raw as QuestInfo[];
+    return (raw as QuestInfo[]).map((quest) => localizeQuest(quest));
   },
 
   async createQuest(title: string, description: string): Promise<boolean> {
