@@ -71,7 +71,11 @@ export function translate(
   params?: TranslationParams,
 ): string {
   const dict = dictionaries[language] ?? dictionaries.en;
-  let template = dict[key] ?? dictionaries.en[key] ?? String(key);
+  // Singular form: "1 day", not "1 days". A key opts in by adding "<key>_one".
+  const singularKey = `${key}_one` as TranslationKey;
+  const useSingular = Number(params?.count) === 1 && singularKey in dictionaries.en;
+  const lookupKey = useSingular ? singularKey : key;
+  let template = dict[lookupKey] ?? dictionaries.en[lookupKey] ?? String(lookupKey);
   if (!params) return template;
 
   for (const [paramKey, paramValue] of Object.entries(params)) {

@@ -68,3 +68,13 @@ describe('i18n translation and locale detection', () => {
     expect(await loadStoredLanguage()).toBe('en');
   });
 });
+
+describe('plural forms', () => {
+  it('uses the _one form for a count of 1 and the plain form otherwise (UX-015)', () => {
+    const { translate } = require('../lib/i18n');
+    expect(translate('en', 'streak.daysCount', { count: 1 })).toBe('1 day');
+    expect(translate('en', 'streak.daysCount', { count: 3 })).toBe('3 days');
+    expect(translate('de', 'profile.streakButton', { count: 1 })).toBe('Streak · 1 Tag');
+    expect(translate('de', 'profile.streakButton', { count: 0 })).toBe('Streak · 0 Tage');
+  });
+});
