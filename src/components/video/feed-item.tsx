@@ -129,12 +129,14 @@ export function FeedItem({
         <ActionButton
           icon={video.liked ? 'thumb-up' : 'thumb-up-off-alt'}
           label={String(video.upvotes)}
+          a11yLabel={t('video.a11yUpvote', { count: video.upvotes })}
           active={video.liked}
           onPress={onToggleLike}
         />
         <ActionButton
           icon={video.disliked ? 'thumb-down' : 'thumb-down-off-alt'}
           label={String(video.downvotes)}
+          a11yLabel={t('video.a11yDownvote', { count: video.downvotes })}
           active={video.disliked}
           onPress={onToggleDislike}
         />
@@ -166,16 +168,24 @@ export function FeedItem({
 function ActionButton({
   icon,
   label,
+  a11yLabel,
   active,
   onPress,
 }: {
   icon: keyof typeof MaterialIcons.glyphMap;
   label: string;
+  /** What a screen reader says; defaults to the visible label. Needed when that is just a number. */
+  a11yLabel?: string;
   active?: boolean;
   onPress: () => void;
 }) {
   return (
-    <Pressable style={styles.actionBtn} onPress={onPress}>
+    <Pressable
+      style={styles.actionBtn}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel ?? label}
+      accessibilityState={active !== undefined ? { selected: active } : undefined}>
       <MaterialIcons name={icon} size={26} color={active ? '#FFFFFF' : 'rgba(255,255,255,0.88)'} />
       <AppText variant="smallBody" style={styles.overlayText}>
         {label}
