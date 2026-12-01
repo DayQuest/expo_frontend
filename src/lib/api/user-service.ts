@@ -1,7 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
-import { REPORT_API_URL, STREAK_API_URL, USER_API_URL, CDN_BADGE_URL, CDN_PROFILE_URL } from '@/constants/api';
+import {
+  CDN_BADGE_URL,
+  CDN_PROFILE_URL,
+  REPORT_API_URL,
+  STREAK_API_URL,
+  USER_API_URL,
+  VIDEO_API_URL,
+} from '@/constants/api';
 import { apiRequest, apiRequestOk } from '@/lib/api/client';
 import { AuthService } from '@/lib/auth/auth-service';
 import { tSync } from '@/lib/i18n';
@@ -328,6 +335,16 @@ export const UserService = {
       });
       return { ok: false, error: tSync('editProfile.emailUpdateError') };
     }
+  },
+
+  // user-service profiles carry no videos; video-service owns them. Null on failure.
+  async fetchUserVideos(userUuid: string): Promise<FeedVideo[] | null> {
+    if (!userUuid) return null;
+    const raw = await apiRequest<unknown>(`${VIDEO_API_URL}/user/${encodeURIComponent(userUuid)}`);
+    if (!Array.isArray(raw)) return null;
+    return raw
+      .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
+      .filter((v) => v.uuid && v.uuid !== 'default_video');
   },
 
   videosFromProfile(profile: UserProfile | null): FeedVideo[] {

@@ -78,9 +78,11 @@ export function ProfileView({ username }: ProfileViewProps) {
   const [blockBusy, setBlockBusy] = useState(false);
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
 
+  // Videos come from video-service; the profile payload is only a fallback.
+  const [ownVideos, setOwnVideos] = useState<FeedVideo[] | null>(null);
   const videos = useMemo(
-    () => (blockStatus.hidden ? [] : UserService.videosFromProfile(profile)),
-    [blockStatus.hidden, profile],
+    () => (blockStatus.hidden ? [] : (ownVideos ?? UserService.videosFromProfile(profile))),
+    [blockStatus.hidden, ownVideos, profile],
   );
   const votes = useMemo(() => {
     return videos.reduce((sum, v) => sum + (v.upvotes - v.downvotes), 0);
@@ -90,6 +92,7 @@ export function ProfileView({ username }: ProfileViewProps) {
   const [activeLoadKey, setActiveLoadKey] = useState(loadKey);
   if (loadKey !== activeLoadKey) {
     setActiveLoadKey(loadKey);
+    setOwnVideos(null);
     setLoading(!(isSelf && isGuest));
     setError(null);
     setBlockStatus({ blocked: false, blockedBy: false, hidden: false });
@@ -118,6 +121,7 @@ export function ProfileView({ username }: ProfileViewProps) {
 
       setProfile(resolved.profile);
       setUuid(resolved.uuid);
+      setOwnVideos(resolved.uuid ? await UserService.fetchUserVideos(resolved.uuid) : null);
 
       const name = resolved.profile.username ?? username ?? '';
       const [allBadgesRes, userBadgesRes] = await Promise.all([
