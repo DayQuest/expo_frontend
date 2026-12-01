@@ -72,6 +72,7 @@
   "auth.verifyErrorEmailInvalid": "Gib zum erneuten Senden die registrierte E-Mail ein",
   "auth.verifyErrorResend": "Bestätigungs-E-Mail konnte nicht gesendet werden",
   "auth.verifySuccess": "E-Mail bestätigt. Du kannst dich jetzt anmelden.",
+  "auth.sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
   "auth.verifyResendSuccess": "Falls ein unbestätigtes Konto existiert, wurde eine neue E-Mail gesendet.",
 
   "auth.resetTitle": "Passwort zurücksetzen",

@@ -24,9 +24,9 @@ export default function LoginScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // Arriving from a successful email verification: say so, the verify screen is already gone.
-  const { verified } = useLocalSearchParams<{ verified?: string }>();
+  const { verified, expired } = useLocalSearchParams<{ verified?: string; expired?: string }>();
   const [formInfo, setFormInfo] = useState<string | null>(
-    verified === '1' ? t('auth.verifySuccess') : null,
+    verified === '1' ? t('auth.verifySuccess') : expired === '1' ? t('auth.sessionExpired') : null,
   );
   const [loading, setLoading] = useState(false);
 

@@ -1,4 +1,5 @@
 import { AuthService } from '@/lib/auth/auth-service';
+import { emitSessionExpired } from '@/lib/auth/session-events';
 import { logger } from '@/lib/logger';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
@@ -50,6 +51,7 @@ async function fetchWithAuth(
         if (retry) return { ...retry, retried: true };
       } else {
         await AuthService.logout();
+        emitSessionExpired();
       }
     }
 

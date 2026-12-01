@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { router } from 'expo-router';
+
 import { AuthService } from '@/lib/auth/auth-service';
 import { getSession } from '@/lib/auth/session';
+import { onSessionExpired } from '@/lib/auth/session-events';
 
 type AuthContextValue = {
   isReady: boolean;
@@ -149,6 +152,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [validateSession]);
+
+  // A request found the session dead (refresh rejected): leave the logged-in screens.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        setAuthPromptReason(null);
+        applyLoggedOut(false);
+        router.replace({ pathname: '/(auth)/login', params: { expired: '1' } });
+      }),
+    [applyLoggedOut],
+  );
 
   // Re-check after offline grace when app foregrounds
   useEffect(() => {

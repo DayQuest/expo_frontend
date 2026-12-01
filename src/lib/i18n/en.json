@@ -72,6 +72,7 @@
   "auth.verifyErrorEmailInvalid": "Enter the email used at registration to resend",
   "auth.verifyErrorResend": "Could not resend verification email",
   "auth.verifySuccess": "Email verified. You can log in now.",
+  "auth.sessionExpired": "Your session expired. Please log in again.",
   "auth.verifyResendSuccess": "If that account exists and is unverified, a new email was sent.",
 
   "auth.resetTitle": "Reset password",
