@@ -1,4 +1,5 @@
 import { AuthService } from '@/lib/auth/auth-service';
+import { logger } from '@/lib/logger';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
 
@@ -31,6 +32,7 @@ async function fetchWithAuth(
 ): Promise<RequestResult | null> {
   try {
     const authHeaders = await AuthService.getAuthHeaders();
+    const hadAuth = Boolean(authHeaders.Authorization);
     const response = await fetch(url, {
       method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
       headers: {
@@ -40,8 +42,8 @@ async function fetchWithAuth(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
 
-    // One refresh + retry on 401
-    if (response.status === 401 && allowRefresh) {
+    // One refresh + retry on 401 only when an auth token was actually sent
+    if (response.status === 401 && allowRefresh && hadAuth) {
       const refreshed = await refreshOnce();
       if (refreshed) {
         const retry = await fetchWithAuth(url, options, false);
@@ -52,7 +54,13 @@ async function fetchWithAuth(
     }
 
     return { response, retried: false };
-  } catch {
+  } catch (err) {
+    const safeUrl = url.split('?')[0];
+    logger.warn('api', 'Network request failed', {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      url: safeUrl,
+      error: err instanceof Error ? err.message : 'unknown',
+    });
     return null;
   }
 }
@@ -70,7 +78,14 @@ export async function apiRequest<T = unknown>(
   if (!result) return null;
 
   const expected = options.expectStatus ?? 200;
-  if (!statusOk(result.response.status, expected)) return null;
+  if (!statusOk(result.response.status, expected)) {
+    logger.warn('api', 'Unexpected API status', {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      url: url.split('?')[0],
+      status: result.response.status,
+    });
+    return null;
+  }
 
   const text = await result.response.text();
   if (!text) return null as T;
@@ -90,5 +105,13 @@ export async function apiRequestOk(
   const result = await fetchWithAuth(url, options, true);
   if (!result) return false;
   const expected = options.expectStatus ?? 200;
-  return statusOk(result.response.status, expected);
+  if (!statusOk(result.response.status, expected)) {
+    logger.warn('api', 'Unexpected API status', {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      url: url.split('?')[0],
+      status: result.response.status,
+    });
+    return false;
+  }
+  return true;
 }

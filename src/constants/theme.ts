@@ -1,6 +1,5 @@
 /**
- * DayQuest design tokens from the style cheat.
- * Dark-first visual system: Instrument Sans, tight tracking, pill buttons.
+ * DayQuest design tokens from the style cheat + Flutter Light/Dark/OLED parity.
  */
 
 import { Platform } from 'react-native';
@@ -10,36 +9,112 @@ export function letterSpacing(fontSize: number): number {
   return fontSize * -0.02;
 }
 
-export const Palette = {
-  base: '#0C0C0C',
-  prim: '#111111',
-  scnd: '#161616',
-  header: '#FFFFFF',
-  body: '#616161',
-  border: 'rgba(255, 255, 255, 0.18)',
-  borderStrong: 'rgba(255, 255, 255, 0.35)',
-  primaryButton: '#FFFFFF',
-  primaryButtonText: '#0C0C0C',
-  success: '#1E4D3A',
-  danger: '#5C2525',
-  overlay: 'rgba(255, 255, 255, 0.08)',
-} as const;
+export type ThemeMode = 'light' | 'dark' | 'oled';
 
-/** App is dark-first per style cheat; both schemes share the same palette for now */
+export type ThemePalette = {
+  base: string;
+  prim: string;
+  scnd: string;
+  header: string;
+  body: string;
+  border: string;
+  borderStrong: string;
+  primaryButton: string;
+  primaryButtonText: string;
+  success: string;
+  successText: string;
+  danger: string;
+  dangerText: string;
+  onSemanticButton: string;
+  overlay: string;
+  backdrop: string;
+  statusBar: 'light' | 'dark';
+  isDark: boolean;
+};
+
+export const Palettes: Record<ThemeMode, ThemePalette> = {
+  dark: {
+    base: '#0C0C0C',
+    prim: '#141218',
+    scnd: '#1B1A21',
+    header: '#FFFFFF',
+    body: '#938F99',
+    border: 'rgba(255, 255, 255, 0.18)',
+    borderStrong: 'rgba(255, 255, 255, 0.35)',
+    primaryButton: '#FFFFFF',
+    primaryButtonText: '#0C0C0C',
+    success: '#1E4D3A',
+    successText: '#81C784',
+    danger: '#5C2525',
+    dangerText: '#E57373',
+    onSemanticButton: '#FFFFFF',
+    overlay: 'rgba(255, 255, 255, 0.08)',
+    backdrop: 'rgba(0, 0, 0, 0.65)',
+    statusBar: 'light',
+    isDark: true,
+  },
+  oled: {
+    base: '#000000',
+    prim: '#0B0A0F',
+    scnd: '#141218',
+    header: '#FFFFFF',
+    body: '#938F99',
+    border: 'rgba(255, 255, 255, 0.16)',
+    borderStrong: 'rgba(255, 255, 255, 0.32)',
+    primaryButton: '#FFFFFF',
+    primaryButtonText: '#000000',
+    success: '#1B5E20',
+    successText: '#81C784',
+    danger: '#6E1E1E',
+    dangerText: '#EF9A9A',
+    onSemanticButton: '#FFFFFF',
+    overlay: 'rgba(255, 255, 255, 0.06)',
+    backdrop: 'rgba(0, 0, 0, 0.78)',
+    statusBar: 'light',
+    isDark: true,
+  },
+  light: {
+    base: '#FFFFFF',
+    prim: '#F5F5F7',
+    scnd: '#EAEAEF',
+    header: '#141218',
+    body: '#5A5863',
+    border: 'rgba(20, 18, 24, 0.14)',
+    borderStrong: 'rgba(20, 18, 24, 0.32)',
+    primaryButton: '#141218',
+    primaryButtonText: '#FFFFFF',
+    success: '#2E7D32',
+    successText: '#1B5E20',
+    danger: '#C62828',
+    dangerText: '#B71C1C',
+    onSemanticButton: '#FFFFFF',
+    overlay: 'rgba(20, 18, 24, 0.06)',
+    backdrop: 'rgba(0, 0, 0, 0.45)',
+    statusBar: 'dark',
+    isDark: false,
+  },
+};
+
+export function isThemeMode(value: unknown): value is ThemeMode {
+  return value === 'light' || value === 'dark' || value === 'oled';
+}
+
+export const Palette = Palettes.dark;
+
 export const Colors = {
   light: {
-    text: Palette.header,
-    background: Palette.base,
-    backgroundElement: Palette.prim,
-    backgroundSelected: Palette.scnd,
-    textSecondary: Palette.body,
+    text: Palettes.light.header,
+    background: Palettes.light.base,
+    backgroundElement: Palettes.light.prim,
+    backgroundSelected: Palettes.light.scnd,
+    textSecondary: Palettes.light.body,
   },
   dark: {
-    text: Palette.header,
-    background: Palette.base,
-    backgroundElement: Palette.prim,
-    backgroundSelected: Palette.scnd,
-    textSecondary: Palette.body,
+    text: Palettes.dark.header,
+    background: Palettes.dark.base,
+    backgroundElement: Palettes.dark.prim,
+    backgroundSelected: Palettes.dark.scnd,
+    textSecondary: Palettes.dark.body,
   },
 } as const;
 
@@ -56,10 +131,12 @@ export const Typography = {
   display: { fontSize: 34, lineHeight: 40, fontFamily: FontFamily.bold },
   bigHeader: { fontSize: 28, lineHeight: 36, fontFamily: FontFamily.bold },
   largeHeader: { fontSize: 24, lineHeight: 28, fontFamily: FontFamily.semiBold },
-  mediumHeader: { fontSize: 20, lineHeight: 22, fontFamily: FontFamily.semiBold },
-  bigBody: { fontSize: 16, lineHeight: 18, fontFamily: FontFamily.medium },
-  normalBody: { fontSize: 14, lineHeight: 16, fontFamily: FontFamily.medium },
-  smallBody: { fontSize: 12, lineHeight: 12, fontFamily: FontFamily.medium },
+  mediumHeader: { fontSize: 20, lineHeight: 26, fontFamily: FontFamily.semiBold },
+  // Body sizes use ~1.35x line height so wrapped copy never collides
+  // (the old 1.0-1.15x values clipped descenders and cramped multi-line text).
+  bigBody: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.medium },
+  normalBody: { fontSize: 14, lineHeight: 20, fontFamily: FontFamily.medium },
+  smallBody: { fontSize: 12, lineHeight: 16, fontFamily: FontFamily.medium },
 } as const;
 
 export type TypographyVariant = keyof typeof Typography;

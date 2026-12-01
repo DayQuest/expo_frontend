@@ -1,26 +1,65 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useMemo } from 'react';
 
+import { AuthPromptModal } from '@/components/auth/auth-prompt-modal';
+import { TermsAcceptanceModal } from '@/components/auth/terms-acceptance-modal';
+import { WebDesktopFrame } from '@/components/ui/web-desktop-frame';
 import { INSTRUMENT_SANS_SOURCES } from '@/constants/fonts';
-import { Palette } from '@/constants/theme';
+import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
 import { AuthProvider } from '@/lib/auth/auth-context';
+import { I18nProvider } from '@/lib/i18n';
 
 SplashScreen.preventAutoHideAsync();
 
-const navigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: Palette.base,
-    card: Palette.prim,
-    text: Palette.header,
-    border: Palette.border,
-    primary: Palette.header,
-  },
-};
+function RootShell() {
+  const { palette } = useTheme();
+
+  const navigationTheme = useMemo(() => {
+    const base = palette.isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: palette.base,
+        card: palette.prim,
+        text: palette.header,
+        border: palette.border,
+        primary: palette.header,
+      },
+    };
+  }, [palette]);
+
+  return (
+    <ThemeProvider value={navigationTheme}>
+      <StatusBar style={palette.statusBar} />
+      <WebDesktopFrame>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.base } }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(auth)" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="camera-publish" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="user/[username]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="follows" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="blocked-users" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="account-deletion" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="edit-profile" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="streak" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="legal/[doc]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="video/[uuid]" options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }} />
+        </Stack>
+        <AuthPromptModal />
+        <TermsAcceptanceModal />
+      </WebDesktopFrame>
+    </ThemeProvider>
+  );
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(INSTRUMENT_SANS_SOURCES);
@@ -36,23 +75,12 @@ export default function RootLayout() {
   }
 
   return (
-    <AuthProvider>
-      <ThemeProvider value={navigationTheme}>
-        <StatusBar style="light" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Palette.base } }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="camera-publish" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="user/[username]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="follows" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="legal/[doc]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="video/[uuid]" options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }} />
-        </Stack>
-      </ThemeProvider>
-    </AuthProvider>
+    <I18nProvider>
+      <AppThemeProvider>
+        <AuthProvider>
+          <RootShell />
+        </AuthProvider>
+      </AppThemeProvider>
+    </I18nProvider>
   );
 }

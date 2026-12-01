@@ -1,9 +1,14 @@
+import { Platform } from 'react-native';
+
 import { VIDEO_API_URL } from '@/constants/api';
 import { AuthService } from '@/lib/auth/auth-service';
+import { tSync } from '@/lib/i18n';
+import { logger } from '@/lib/logger';
+import { getWebFile } from '@/lib/web-file-store';
 
 const UPLOAD_URL = `${VIDEO_API_URL}/upload`;
 const MAX_FILE_SIZE_MB = 100;
-const ALLOWED_EXTENSIONS = ['mp4', 'mov', 'avi', 'temp', 'm4v'];
+const ALLOWED_EXTENSIONS = ['mp4', 'mov', 'avi', 'temp', 'm4v', 'webm'];
 
 export type UploadStatus = 'uploading' | 'processing' | 'completed' | 'failed';
 
@@ -26,6 +31,7 @@ function guessMime(ext: string) {
   if (ext === 'mov') return 'video/quicktime';
   if (ext === 'avi') return 'video/x-msvideo';
   if (ext === 'm4v') return 'video/x-m4v';
+  if (ext === 'webm') return 'video/webm';
   return 'video/mp4';
 }
 
@@ -52,27 +58,48 @@ export async function uploadVideo(
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
     return {
       status: 'failed',
-      errorMessage: `Invalid file format. Allowed: ${ALLOWED_EXTENSIONS.join(', ')}`,
+      errorMessage: tSync('upload.invalidFormat', { formats: ALLOWED_EXTENSIONS.join(', ') }),
     };
   }
 
   if (options?.fileSize && options.fileSize > MAX_FILE_SIZE_MB * 1024 * 1024) {
     return {
       status: 'failed',
-      errorMessage: `File exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`,
+      errorMessage: tSync('upload.fileTooLarge', { maxMb: MAX_FILE_SIZE_MB }),
     };
   }
 
   const token = await AuthService.getUserToken();
   const questUuid = String(options?.questUuid ?? '').trim();
+  const uploadName = fileName.includes('.') ? fileName : `${fileName}.${ext || 'mp4'}`;
   const formData = new FormData();
   formData.append('title', title.trim());
   formData.append('description', description.trim());
-  formData.append('file', {
-    uri: videoUri,
-    name: fileName.includes('.') ? fileName : `${fileName}.${ext || 'mp4'}`,
-    type: guessMime(ext),
-  } as unknown as Blob);
+
+  if (Platform.OS === 'web') {
+    let webBlob: Blob | undefined = getWebFile(videoUri);
+    if (!webBlob) {
+      try {
+        const fetched = await fetch(videoUri);
+        if (fetched.ok) webBlob = await fetched.blob();
+      } catch {
+        // Fall through to failure below
+      }
+    }
+    if (!webBlob) {
+      return {
+        status: 'failed',
+        errorMessage: tSync('upload.webFileMissing'),
+      };
+    }
+    formData.append('file', webBlob, uploadName);
+  } else {
+    formData.append('file', {
+      uri: videoUri,
+      name: uploadName,
+      type: guessMime(ext),
+    } as unknown as Blob);
+  }
 
   // Quest bind when known
   if (questUuid && questUuid !== 'NONE') {
@@ -84,15 +111,13 @@ export async function uploadVideo(
     if (cleaned) formData.append('hashtags', cleaned);
   }
 
-  if (__DEV__) {
-    console.log('[upload]', {
-      url: UPLOAD_URL,
-      title: title.trim(),
-      questUuid: questUuid || '(missing)',
-      hashtags: options?.hashtags ?? [],
-      fileName,
-    });
-  }
+  logger.info('upload', 'Starting video upload', {
+    url: UPLOAD_URL,
+    title: title.trim(),
+    questUuid: questUuid || '(missing)',
+    hashtags: options?.hashtags ?? [],
+    fileName,
+  });
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
@@ -106,7 +131,7 @@ export async function uploadVideo(
 
     xhr.onload = () => {
       options?.onProgress?.(1);
-      if (xhr.status === 200) {
+      if (xhr.status === 200 || xhr.status === 201) {
         let videoId: string | undefined = 'success';
         try {
           const data = JSON.parse(xhr.responseText);
@@ -120,17 +145,19 @@ export async function uploadVideo(
             videoId = 'success';
           }
         }
+        logger.info('upload', 'Video upload succeeded', { status: xhr.status, videoId });
         resolve({ videoId, status: 'completed' });
         return;
       }
 
-      let errorMessage = `Upload failed with status ${xhr.status}`;
+      let errorMessage = tSync('upload.failedStatus', { status: xhr.status });
       try {
         const data = JSON.parse(xhr.responseText);
         if (data?.message) errorMessage = String(data.message);
       } catch {
         if (xhr.responseText) errorMessage = xhr.responseText;
       }
+      logger.warn('upload', 'Video upload failed', { status: xhr.status, errorMessage });
       resolve({
         status: 'failed',
         statusCode: xhr.status,
@@ -139,9 +166,10 @@ export async function uploadVideo(
     };
 
     xhr.onerror = () => {
+      logger.error('upload', 'Network error during video upload');
       resolve({
         status: 'failed',
-        errorMessage: 'Network error during upload',
+        errorMessage: tSync('upload.networkError'),
       });
     };
 

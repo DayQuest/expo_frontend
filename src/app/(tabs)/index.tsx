@@ -13,10 +13,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { QuestVote } from '@/components/quest/quest-vote';
 import { AppText } from '@/components/ui/app-text';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import {
   QuestService,
   type QuestInfo,
@@ -24,14 +26,15 @@ import {
 } from '@/lib/api/quest-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
+import { useI18n, type TranslationKey } from '@/lib/i18n';
 
 type Segment = 'quest' | 'vote';
 
-function getGreeting(): string {
+function getGreetingKey(): TranslationKey {
   const hour = new Date().getHours();
-  if (hour >= 5 && hour < 15) return 'Good morning';
-  if (hour >= 15 && hour < 21) return 'Good afternoon';
-  return 'Good evening';
+  if (hour >= 5 && hour < 15) return 'quest.greetingMorning';
+  if (hour >= 15 && hour < 21) return 'quest.greetingAfternoon';
+  return 'quest.greetingEvening';
 }
 
 function SegmentControl({
@@ -41,12 +44,15 @@ function SegmentControl({
   value: Segment;
   onChange: (value: Segment) => void;
 }) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+
   return (
-    <View style={styles.segments}>
+    <View style={[styles.segments, { backgroundColor: palette.scnd }]}>
       {(
         [
-          { key: 'quest', label: 'Your Quest' },
-          { key: 'vote', label: 'Quest Vote' },
+          { key: 'quest', label: t('quest.tabYourQuest') },
+          { key: 'vote', label: t('quest.tabQuestVote') },
         ] as const
       ).map((item) => {
         const active = value === item.key;
@@ -54,7 +60,10 @@ function SegmentControl({
           <Pressable
             key={item.key}
             onPress={() => onChange(item.key)}
-            style={[styles.segment, active && styles.segmentActive]}>
+            style={[
+              styles.segment,
+              active && { backgroundColor: palette.prim },
+            ]}>
             <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
               {item.label}
             </AppText>
@@ -66,7 +75,10 @@ function SegmentControl({
 }
 
 function YourQuest() {
-  const { username: sessionUsername } = useAuth();
+  const { username: sessionUsername, isGuest, requireAuth } = useAuth();
+  const { palette } = useTheme();
+  const { t } = useI18n();
+
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [questInfo, setQuestInfo] = useState<QuestInfo | null>(null);
   const [remainingRerolls, setRemainingRerolls] = useState(0);
@@ -81,27 +93,39 @@ function YourQuest() {
   const [reportLoading, setReportLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const load = useCallback(async (opts?: { soft?: boolean }) => {
-    if (!opts?.soft) setLoading(true);
-    setError(null);
-    try {
-      const uuid = (await AuthService.getUserUUID()) ?? '';
-      const [user, quest, rerolls] = await Promise.all([
-        uuid ? QuestService.fetchUserData(uuid) : Promise.resolve(null),
-        QuestService.fetchQuest(),
-        QuestService.countRemainingRerolls(),
-      ]);
-      setUserInfo(user);
-      setQuestInfo(quest);
-      setRemainingRerolls(rerolls);
-      if (!quest) setError('Could not load today’s quest.');
-    } catch {
-      setError('Could not load today’s quest.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (opts?: { soft?: boolean }) => {
+      if (!opts?.soft) setLoading(true);
+      setError(null);
+      try {
+        if (isGuest) {
+          const guestQuest = await QuestService.fetchGuestQuest();
+          setUserInfo(null);
+          setQuestInfo(guestQuest);
+          setRemainingRerolls(0);
+          if (!guestQuest) setError(t('quest.loadError'));
+          return;
+        }
+
+        const uuid = (await AuthService.getUserUUID()) ?? '';
+        const [user, quest, rerolls] = await Promise.all([
+          uuid ? QuestService.fetchUserData(uuid) : Promise.resolve(null),
+          QuestService.fetchQuest(),
+          QuestService.countRemainingRerolls(),
+        ]);
+        setUserInfo(user);
+        setQuestInfo(quest);
+        setRemainingRerolls(rerolls);
+        if (!quest) setError(t('quest.loadError'));
+      } catch {
+        setError(t('quest.loadError'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isGuest, t],
+  );
 
   // Reload when returning from camera/upload so quest completion state is fresh
   useFocusEffect(
@@ -111,30 +135,32 @@ function YourQuest() {
   );
 
   const onReroll = async () => {
+    if (!requireAuth(t('guest.reasonReroll'))) return;
     if (rerolling || remainingRerolls <= 0) return;
     setRerolling(true);
     setToast(null);
     try {
       const ok = await QuestService.rerollQuest();
       if (ok) await load({ soft: true });
-      else setError('Reroll failed. Try again later.');
+      else setError(t('quest.rerollError'));
     } finally {
       setRerolling(false);
     }
   };
 
   const onReport = async () => {
+    if (!requireAuth(t('guest.reasonReportQuest'))) return;
     const questUuid = questInfo?.uuid;
     if (!questUuid || !reportReason.trim()) return;
     setReportLoading(true);
     try {
       const ok = await QuestService.reportQuest(questUuid, reportReason.trim());
       if (ok) {
-        setToast('Quest reported.');
+        setToast(t('quest.reportSuccess'));
         setReportReason('');
         setReportOpen(false);
       } else {
-        setToast('Could not report quest.');
+        setToast(t('quest.reportError'));
       }
     } finally {
       setReportLoading(false);
@@ -142,9 +168,10 @@ function YourQuest() {
   };
 
   const startQuest = () => {
+    if (!requireAuth(t('guest.reasonStartQuest'))) return;
     const questUuid = (questInfo?.uuid ?? '').trim();
     if (!questInfo || !questUuid || questUuid === 'NONE') {
-      setToast('Quest id missing — pull to refresh and try again.');
+      setToast(t('quest.missingIdToast'));
       return;
     }
     router.push({
@@ -157,8 +184,9 @@ function YourQuest() {
     });
   };
 
-  const displayName =
-    userInfo?.username ?? sessionUsername ?? (loading ? '…' : 'Unknown');
+  const displayName = isGuest
+    ? t('guest.greetingName')
+    : userInfo?.username ?? sessionUsername ?? (loading ? '…' : t('common.unknown'));
 
   return (
     <Screen
@@ -172,61 +200,97 @@ function YourQuest() {
             setRefreshing(true);
             load({ soft: true });
           }}
-          tintColor={Palette.header}
-          colors={[Palette.header]}
+          tintColor={palette.header}
+          colors={[palette.header]}
         />
       }>
       <AppText variant="normalBody" tone="body" style={styles.greeting}>
-        {getGreeting()}
+        {t(getGreetingKey())}
       </AppText>
       <AppText variant="display" style={styles.name}>
         {displayName}!
       </AppText>
 
-      <View style={styles.card}>
+      {isGuest ? (
+        <View
+          style={[
+            styles.guestBanner,
+            { backgroundColor: palette.prim, borderColor: palette.border },
+          ]}>
+          <AppText variant="smallBody" tone="body">
+            {t('guest.previewBanner')}
+          </AppText>
+        </View>
+      ) : null}
+
+      <View style={[styles.card, { backgroundColor: palette.prim }]}>
         {loading && !questInfo ? (
           <View style={styles.loadingBox}>
-            <ActivityIndicator color={Palette.header} />
+            <ActivityIndicator color={palette.header} />
             <AppText variant="normalBody" tone="body">
-              Loading quest…
+              {t('quest.loading')}
             </AppText>
+          </View>
+        ) : !questInfo ? (
+          // One clear failure state inside the card (was: "No quest" card
+          // plus a separate red error line underneath saying the same thing).
+          <View style={styles.emptyBox}>
+            <MaterialIcons
+              name={error ? 'cloud-off' : 'hourglass-empty'}
+              size={32}
+              color={palette.body}
+            />
+            <AppText variant="mediumHeader" style={styles.centerText}>
+              {error ?? t('quest.noQuest')}
+            </AppText>
+            <AppText variant="normalBody" tone="body" style={styles.centerText}>
+              {t('quest.noQuestHint')}
+            </AppText>
+            <Button
+              label={t('common.retry')}
+              variant="subtle"
+              size="small"
+              icon="refresh"
+              fullWidth={false}
+              onPress={() => load()}
+            />
           </View>
         ) : (
           <>
             <View style={styles.cardHeader}>
               <AppText variant="mediumHeader" style={styles.cardTitle}>
-                {questInfo?.title ?? 'No quest'}
+                {questInfo?.title ?? t('quest.noQuest')}
               </AppText>
               {questInfo ? (
                 <Pressable
                   onPress={() => setMenuOpen(true)}
                   hitSlop={12}
-                  accessibilityLabel="Quest menu">
-                  <MaterialIcons name="more-horiz" size={22} color={Palette.body} />
+                  accessibilityLabel={t('quest.menuLabel')}>
+                  <MaterialIcons name="more-horiz" size={22} color={palette.body} />
                 </Pressable>
               ) : null}
             </View>
             <AppText variant="bigBody" tone="body">
-              {questInfo?.description ?? 'Pull to refresh or try again later.'}
+              {questInfo?.description ?? t('quest.noQuestHint')}
             </AppText>
           </>
         )}
       </View>
 
-      {error ? (
-        <AppText variant="smallBody" style={styles.error}>
+      {error && questInfo ? (
+        <AppText variant="smallBody" tone="danger">
           {error}
         </AppText>
       ) : null}
       {toast ? (
-        <AppText variant="smallBody" style={styles.info}>
+        <AppText variant="smallBody" tone="success">
           {toast}
         </AppText>
       ) : null}
 
       {remainingRerolls > 0 ? (
         <Button
-          label={`Reroll  ${remainingRerolls}/3`}
+          label={t('quest.rerollLabel', { count: remainingRerolls })}
           variant="outline"
           size="medium"
           loading={rerolling}
@@ -237,27 +301,38 @@ function YourQuest() {
         />
       ) : null}
 
-      <Button label="Start quest" variant="primary" disabled={!questInfo} onPress={startQuest} />
+      <Button
+        label={t('quest.startQuest')}
+        variant="primary"
+        icon="add-a-photo"
+        disabled={!questInfo}
+        onPress={startQuest}
+      />
 
       <Modal
         visible={menuOpen}
         transparent
         animationType="fade"
         onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
+        <Pressable
+          style={[styles.modalBackdrop, { backgroundColor: palette.backdrop }]}
+          onPress={() => setMenuOpen(false)}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: palette.prim }]}
+            onPress={(e) => e.stopPropagation()}>
+            <View style={[styles.sheetHandle, { backgroundColor: palette.body }]} />
             <Button
-              label="Report quest"
+              label={t('quest.reportQuest')}
               variant="subtle"
               icon="report"
               onPress={() => {
                 setMenuOpen(false);
+                if (!requireAuth(t('guest.reasonReportQuest'))) return;
                 setReportOpen(true);
               }}
             />
             <Button
-              label="Cancel"
+              label={t('common.cancel')}
               variant="outline"
               size="medium"
               onPress={() => setMenuOpen(false)}
@@ -271,14 +346,18 @@ function YourQuest() {
         transparent
         animationType="fade"
         onRequestClose={() => setReportOpen(false)}>
-        <Pressable style={styles.modalBackdrop} onPress={() => setReportOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-            <AppText variant="mediumHeader">Report quest</AppText>
+        <Pressable
+          style={[styles.modalBackdrop, { backgroundColor: palette.backdrop }]}
+          onPress={() => setReportOpen(false)}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: palette.prim }]}
+            onPress={(e) => e.stopPropagation()}>
+            <AppText variant="mediumHeader">{t('quest.reportTitle')}</AppText>
             <AppText variant="normalBody" tone="body">
-              Why are you reporting this quest?
+              {t('quest.reportPrompt')}
             </AppText>
             <TextField
-              label="Reason"
+              label={t('quest.reportReasonLabel')}
               value={reportReason}
               onChangeText={setReportReason}
               editable={!reportLoading}
@@ -286,14 +365,14 @@ function YourQuest() {
               style={styles.reportInput}
             />
             <Button
-              label="Submit report"
+              label={t('quest.submitReport')}
               variant="danger"
               loading={reportLoading}
               disabled={!reportReason.trim()}
               onPress={onReport}
             />
             <Button
-              label="Cancel"
+              label={t('common.cancel')}
               variant="outline"
               size="medium"
               onPress={() => setReportOpen(false)}
@@ -306,10 +385,15 @@ function YourQuest() {
 }
 
 export default function QuestScreen() {
+  const { palette } = useTheme();
   const [segment, setSegment] = useState<Segment>('quest');
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <SafeAreaView style={[styles.root, { backgroundColor: palette.base }]} edges={['top']}>
+      {/* Flutter QuestTab showed the wordmark centered in the app bar. */}
+      <View style={styles.brandBar}>
+        <BrandLogo height={22} style={styles.brandLogo} />
+      </View>
       <View style={styles.segmentWrap}>
         <SegmentControl value={segment} onChange={setSegment} />
       </View>
@@ -321,7 +405,13 @@ export default function QuestScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Palette.base,
+  },
+  brandBar: {
+    alignItems: 'center',
+    paddingVertical: Spacing.three,
+  },
+  brandLogo: {
+    alignSelf: 'center',
   },
   segmentWrap: {
     paddingHorizontal: Spacing.four,
@@ -329,7 +419,6 @@ const styles = StyleSheet.create({
   },
   segments: {
     flexDirection: 'row',
-    backgroundColor: Palette.scnd,
     borderRadius: Radius.pill,
     padding: 4,
     gap: 4,
@@ -339,9 +428,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: Spacing.two,
     borderRadius: Radius.pill,
-  },
-  segmentActive: {
-    backgroundColor: Palette.prim,
   },
   questScreen: {
     gap: Spacing.three,
@@ -354,8 +440,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: Spacing.three,
   },
+  guestBanner: {
+    borderRadius: Radius.card,
+    borderWidth: 1,
+    padding: Spacing.three,
+  },
   card: {
-    backgroundColor: Palette.prim,
     borderRadius: Radius.card,
     padding: Spacing.four,
     gap: Spacing.two,
@@ -370,28 +460,29 @@ const styles = StyleSheet.create({
   cardTitle: {
     flex: 1,
   },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.three,
+  },
+  centerText: {
+    textAlign: 'center',
+  },
   loadingBox: {
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
     paddingVertical: Spacing.four,
   },
-  error: {
-    color: '#E57373',
-  },
-  info: {
-    color: '#81C784',
-  },
   reroll: {
     alignSelf: 'center',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: Palette.prim,
     borderTopLeftRadius: Radius.sheet,
     borderTopRightRadius: Radius.sheet,
     padding: Spacing.four,
@@ -402,7 +493,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: Palette.body,
     marginBottom: Spacing.one,
   },
   reportInput: {

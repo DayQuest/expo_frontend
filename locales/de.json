@@ -1,0 +1,6 @@
+{
+  "NSCameraUsageDescription": "DayQuest benötigt Zugriff auf deine Kamera, um dein Quest-Video aufzunehmen.",
+  "NSMicrophoneUsageDescription": "DayQuest benötigt Zugriff auf dein Mikrofon, um Audio für dein Quest-Video aufzunehmen.",
+  "NSPhotoLibraryUsageDescription": "DayQuest benötigt Zugriff auf deine Mediathek, um ein Quest-Video oder Profilbild auszuwählen.",
+  "NSPhotoLibraryAddUsageDescription": "DayQuest benötigt Zugriff auf deine Fotos, um heruntergeladene Quest-Videos zu speichern."
+}

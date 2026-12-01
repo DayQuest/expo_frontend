@@ -2,6 +2,7 @@ import { AUTH_API_URL, USER_API_URL } from '@/constants/api';
 import {
   clearSession,
   getSession,
+  setGuestMode,
   setLoggedInFlag,
   setSessionUser,
   setTokens,
@@ -9,6 +10,62 @@ import {
 
 // true = ok, false = invalid, null = network / server error
 export type TriState = true | false | null;
+
+export type TwoFactorMethod = 'NONE' | 'TOTP' | 'EMAIL';
+
+export type LoginResult =
+  | { status: 'success' }
+  | {
+      status: 'two_factor_required';
+      challengeToken: string;
+      method: TwoFactorMethod;
+      username: string;
+    }
+  | { status: 'error'; message?: string }
+  | { status: 'network_error' };
+
+export type RegisterResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: 'network' | 'invalid_beta_key' | 'taken' | 'validation' | 'terms' | 'unknown';
+      message?: string;
+    };
+
+export type TwoFactorStatus = {
+  enabled: boolean;
+  method: TwoFactorMethod;
+  remainingRecoveryCodes: number;
+};
+
+export type TermsStatus = {
+  version: string;
+  acceptedVersion: string;
+  requiresAcceptance: boolean;
+};
+
+export type UserSessionInfo = {
+  id: string;
+  deviceInfo?: string | null;
+  ipAddress?: string | null;
+  createdAt?: string | null;
+  lastUsedAt?: string | null;
+  expiresAt?: string | null;
+  current: boolean;
+};
+
+export type TwoFactorSetupData = {
+  method: TwoFactorMethod;
+  secretKey?: string | null;
+  otpauthUrl?: string | null;
+  message?: string | null;
+};
+
+export type TwoFactorEnableResult = {
+  enabled: boolean;
+  method: TwoFactorMethod;
+  recoveryCodes: string[];
+};
 
 type JsonBody = Record<string, unknown> | string | number | unknown[];
 
@@ -27,6 +84,9 @@ type LoginPayload = {
   message?: string;
   uuid?: string;
   token?: string;
+  requiresTwoFactor?: boolean;
+  twoFactorMethod?: TwoFactorMethod | string;
+  challengeToken?: string;
 };
 
 async function request(
@@ -63,6 +123,23 @@ function bearer(token: string) {
   return trimmed.startsWith('Bearer ') ? trimmed : `Bearer ${trimmed}`;
 }
 
+async function readErrorText(response: Response): Promise<string | undefined> {
+  try {
+    const raw = (await response.text()).trim();
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+      if (parsed?.error) return String(parsed.error);
+      if (parsed?.message) return String(parsed.message);
+    } catch {
+      // Plain text error body
+    }
+    return raw;
+  } catch {
+    return undefined;
+  }
+}
+
 async function validateTokenPair(accessToken: string, uuid: string): Promise<TriState> {
   const auth = bearer(accessToken);
   if (!auth) return false;
@@ -86,6 +163,46 @@ async function validateTokenPair(accessToken: string, uuid: string): Promise<Tri
   } catch {
     return false;
   }
+}
+
+async function finalizeLoginPayload(
+  data: LoginPayload,
+  fallbackUsername: string,
+): Promise<LoginResult> {
+  if (data.success === false) {
+    return { status: 'error', message: data.message };
+  }
+
+  const userId = data.userId ?? data.uuid;
+  const accessToken = (data.tokens?.accessToken ?? data.token)?.trim();
+  const refreshToken = (data.tokens?.refreshToken ?? null)?.trim() || null;
+  const sessionUsername = (data.username ?? fallbackUsername).trim();
+
+  if (!userId || !accessToken) {
+    return { status: 'error', message: data.message };
+  }
+
+  // New API token object must include refresh
+  if (data.tokens && !refreshToken) {
+    return { status: 'error', message: data.message };
+  }
+
+  try {
+    await setSessionUser(sessionUsername, String(userId), accessToken, refreshToken);
+    await setLoggedInFlag(true);
+  } catch {
+    await clearSession();
+    return { status: 'error' };
+  }
+
+  // Drop session if server already rejects the new token
+  const verified = await validateTokenPair(accessToken, String(userId));
+  if (verified === false) {
+    await clearSession();
+    return { status: 'error' };
+  }
+  // null after login = brief network blip — keep tokens
+  return { status: 'success' };
 }
 
 export const AuthService = {
@@ -121,6 +238,18 @@ export const AuthService = {
     return (await getSession()).isLoggedIn;
   },
 
+  async isGuest() {
+    return (await getSession()).isGuest;
+  },
+
+  async enterGuestMode() {
+    await setGuestMode(true);
+  },
+
+  async exitGuestMode() {
+    await setGuestMode(false);
+  },
+
   // Splash / foreground gate — null keeps cached session
   async uuidAuth(): Promise<TriState> {
     const { uuid, token } = await getSession();
@@ -139,23 +268,77 @@ export const AuthService = {
     return validateTokenPair(next.token, next.uuid);
   },
 
-  async register(username: string, email: string, password: string): Promise<TriState> {
+  async validateBetaKey(betaKey: string): Promise<TriState> {
+    const trimmed = betaKey.trim();
+    if (!trimmed) return false;
+
+    const response = await request(`${AUTH_API_URL}/beta/is-valid`, {
+      body: { betaKey: trimmed },
+    });
+    if (!response) return null;
+    if (isServerError(response.status)) return null;
+    if (response.status !== 200) return false;
+
+    const text = (await response.text()).trim();
+    if (text === 'true') return true;
+    if (text === 'false') return false;
+    try {
+      return JSON.parse(text) === true;
+    } catch {
+      return false;
+    }
+  },
+
+  async register(
+    username: string,
+    email: string,
+    password: string,
+    betaKey?: string,
+    acceptedTerms = false,
+  ): Promise<RegisterResult> {
+    const trimmedKey = betaKey?.trim();
     const response = await request(`${AUTH_API_URL}/register`, {
       body: {
         username: username.trim(),
         email: email.trim(),
         password,
+        ...(acceptedTerms ? { acceptedTerms: true } : {}),
+        ...(trimmedKey ? { betaKey: trimmedKey } : {}),
       },
     });
 
-    if (!response) return null;
-    if (response.status === 200) return true;
-    return false;
+    if (!response) return { ok: false, reason: 'network' };
+    if (isServerError(response.status)) return { ok: false, reason: 'network' };
+    if (response.status === 200 || response.status === 201) return { ok: true };
+
+    const message = await readErrorText(response);
+    if (response.status === 406) {
+      return { ok: false, reason: 'invalid_beta_key', message };
+    }
+
+    const lower = (message ?? '').toLowerCase();
+    if (lower.includes('terms')) {
+      return { ok: false, reason: 'terms', message };
+    }
+    if (
+      response.status === 409 ||
+      lower.includes('already') ||
+      lower.includes('taken') ||
+      lower.includes('exists')
+    ) {
+      return { ok: false, reason: 'taken', message };
+    }
+
+    if (response.status === 400) {
+      return { ok: false, reason: 'validation', message };
+    }
+
+    return { ok: false, reason: 'unknown', message };
   },
 
-  async login(username: string, password: string): Promise<TriState> {
+  async login(username: string, password: string): Promise<LoginResult> {
     const cleanUser = username.trim();
-    if (!cleanUser || !password) return false;
+    if (!cleanUser || !password) return { status: 'error' };
 
     // Wipe previous identity before writing a new one
     await clearSession();
@@ -164,45 +347,206 @@ export const AuthService = {
       body: { username: cleanUser, password },
     });
 
-    if (!response) return null;
-    if (isServerError(response.status)) return null;
-    if (response.status !== 200) return false;
+    if (!response) return { status: 'network_error' };
+    if (isServerError(response.status)) return { status: 'network_error' };
+    if (response.status !== 200) {
+      return { status: 'error', message: await readErrorText(response) };
+    }
 
     let data: LoginPayload;
     try {
       data = await response.json();
     } catch {
-      return false;
+      return { status: 'error' };
     }
 
-    if (data.success === false) return false;
+    if (data.requiresTwoFactor && data.challengeToken) {
+      const rawMethod = String(data.twoFactorMethod ?? 'TOTP').toUpperCase();
+      const method: TwoFactorMethod =
+        rawMethod === 'EMAIL' ? 'EMAIL' : rawMethod === 'NONE' ? 'NONE' : 'TOTP';
+      return {
+        status: 'two_factor_required',
+        challengeToken: String(data.challengeToken),
+        method,
+        username: (data.username ?? cleanUser).trim(),
+      };
+    }
 
-    const userId = data.userId ?? data.uuid;
-    const accessToken = (data.tokens?.accessToken ?? data.token)?.trim();
-    const refreshToken = (data.tokens?.refreshToken ?? null)?.trim() || null;
-    const sessionUsername = (data.username ?? cleanUser).trim();
+    return finalizeLoginPayload(data, cleanUser);
+  },
 
-    if (!userId || !accessToken) return false;
+  async verifyTwoFactorLogin(challengeToken: string, code: string): Promise<LoginResult> {
+    const cleanToken = challengeToken.trim();
+    const cleanCode = code.trim();
+    if (!cleanToken || !cleanCode) return { status: 'error' };
 
-    // New API token object must include refresh
-    if (data.tokens && !refreshToken) return false;
+    const response = await request(`${AUTH_API_URL}/2fa/verify`, {
+      body: { challengeToken: cleanToken, code: cleanCode },
+    });
+
+    if (!response) return { status: 'network_error' };
+    if (isServerError(response.status)) return { status: 'network_error' };
+    if (response.status !== 200) {
+      return { status: 'error', message: await readErrorText(response) };
+    }
+
+    let data: LoginPayload;
+    try {
+      data = await response.json();
+    } catch {
+      return { status: 'error' };
+    }
+
+    return finalizeLoginPayload(data, '');
+  },
+
+  async resendTwoFactorLoginCode(
+    challengeToken: string,
+  ): Promise<{ ok: boolean; message?: string }> {
+    const cleanToken = challengeToken.trim();
+    if (!cleanToken) return { ok: false };
+
+    const response = await request(`${AUTH_API_URL}/2fa/resend`, {
+      body: { challengeToken: cleanToken },
+    });
+    if (!response) return { ok: false };
+    if (response.status === 200) return { ok: true };
+    return { ok: false, message: await readErrorText(response) };
+  },
+
+  async getTwoFactorStatus(): Promise<TwoFactorStatus | null> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return null;
+
+    const response = await request(`${AUTH_API_URL}/2fa/status`, {
+      method: 'GET',
+      headers: { Authorization: auth },
+    });
+    if (!response || response.status !== 200) return null;
 
     try {
-      await setSessionUser(sessionUsername, String(userId), accessToken, refreshToken);
-      await setLoggedInFlag(true);
+      const data = (await response.json()) as Partial<TwoFactorStatus>;
+      return {
+        enabled: Boolean(data.enabled),
+        method: (data.method as TwoFactorMethod) ?? 'NONE',
+        remainingRecoveryCodes: Number(data.remainingRecoveryCodes ?? 0),
+      };
     } catch {
-      await clearSession();
-      return false;
+      return null;
+    }
+  },
+
+  async setupTwoFactor(method: 'TOTP' | 'EMAIL'): Promise<TwoFactorSetupData | null> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return null;
+
+    const response = await request(`${AUTH_API_URL}/2fa/setup`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+      body: { method },
+    });
+    if (!response || response.status !== 200) return null;
+
+    try {
+      return (await response.json()) as TwoFactorSetupData;
+    } catch {
+      return null;
+    }
+  },
+
+  async enableTwoFactor(
+    method: 'TOTP' | 'EMAIL',
+    code: string,
+  ): Promise<{ ok: boolean; data?: TwoFactorEnableResult; error?: string }> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return { ok: false };
+
+    const response = await request(`${AUTH_API_URL}/2fa/enable`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+      body: { method, code: code.trim() },
+    });
+    if (!response) return { ok: false };
+    if (response.status !== 200) {
+      return { ok: false, error: await readErrorText(response) };
     }
 
-    // Drop session if server already rejects the new token
-    const verified = await validateTokenPair(accessToken, String(userId));
-    if (verified === false) {
-      await clearSession();
-      return false;
+    try {
+      const data = (await response.json()) as TwoFactorEnableResult;
+      return { ok: true, data };
+    } catch {
+      return { ok: false };
     }
-    // null after login = brief network blip — keep tokens
-    return true;
+  },
+
+  async requestDisableTwoFactorEmailCode(): Promise<boolean> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return false;
+
+    const response = await request(`${AUTH_API_URL}/2fa/disable/request-code`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+    });
+    return Boolean(response && response.status === 200);
+  },
+
+  async disableTwoFactor(opts: {
+    password?: string;
+    code?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return { ok: false };
+
+    const body: Record<string, string> = {};
+    if (opts.password) body.password = opts.password;
+    if (opts.code?.trim()) body.code = opts.code.trim();
+
+    const response = await request(`${AUTH_API_URL}/2fa/disable`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+      body,
+    });
+    if (!response) return { ok: false };
+    if (response.status === 200) return { ok: true };
+    return { ok: false, error: await readErrorText(response) };
+  },
+
+  async regenerateRecoveryCodes(opts: {
+    password?: string;
+    code?: string;
+  }): Promise<{ ok: boolean; recoveryCodes?: string[]; error?: string }> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return { ok: false };
+
+    const body: Record<string, string> = {};
+    if (opts.password) body.password = opts.password;
+    if (opts.code?.trim()) body.code = opts.code.trim();
+
+    const response = await request(`${AUTH_API_URL}/2fa/recovery-codes/regenerate`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+      body,
+    });
+    if (!response) return { ok: false };
+    if (response.status !== 200) {
+      return { ok: false, error: await readErrorText(response) };
+    }
+
+    try {
+      const data = (await response.json()) as { recoveryCodes?: string[] };
+      return {
+        ok: true,
+        recoveryCodes: Array.isArray(data.recoveryCodes) ? data.recoveryCodes : [],
+      };
+    } catch {
+      return { ok: false };
+    }
   },
 
   async refreshAccessToken(): Promise<boolean> {
@@ -231,14 +575,98 @@ export const AuthService = {
   },
 
   async logout() {
-    const { token } = await getSession();
+    const { token, refreshToken } = await getSession();
     const auth = token ? bearer(token) : null;
     if (auth) {
       await request(`${AUTH_API_URL}/logout`, {
         headers: { Authorization: auth },
+        body: refreshToken?.trim() ? { refreshToken: refreshToken.trim() } : undefined,
       });
     }
     await clearSession();
+  },
+
+  async listSessions(): Promise<UserSessionInfo[] | null> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return null;
+
+    const response = await request(`${AUTH_API_URL}/sessions`, {
+      method: 'GET',
+      headers: { Authorization: auth },
+    });
+    if (!response || response.status !== 200) return null;
+
+    try {
+      const data = await response.json();
+      return Array.isArray(data) ? (data as UserSessionInfo[]) : [];
+    } catch {
+      return null;
+    }
+  },
+
+  async revokeSession(sessionId: string): Promise<boolean> {
+    const cleanId = sessionId.trim();
+    if (!cleanId) return false;
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return false;
+
+    const response = await request(
+      `${AUTH_API_URL}/sessions/${encodeURIComponent(cleanId)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: auth },
+      },
+    );
+    return Boolean(response && response.status === 200);
+  },
+
+  async revokeAllOtherSessions(): Promise<{ ok: boolean; revokedCount: number }> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return { ok: false, revokedCount: 0 };
+
+    const response = await request(`${AUTH_API_URL}/sessions/revoke-all?keepCurrent=true`, {
+      method: 'POST',
+      headers: { Authorization: auth },
+    });
+    if (!response || response.status !== 200) return { ok: false, revokedCount: 0 };
+
+    try {
+      const data = (await response.json()) as { revokedCount?: unknown };
+      return { ok: true, revokedCount: Number(data.revokedCount ?? 0) };
+    } catch {
+      return { ok: true, revokedCount: 0 };
+    }
+  },
+
+  async exportUserData(): Promise<{ ok: boolean; json?: string; error?: string }> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return { ok: false };
+
+    const response = await request(`${USER_API_URL}/me/export`, {
+      method: 'GET',
+      headers: { Authorization: auth },
+    });
+    if (!response) return { ok: false };
+    if (response.status !== 200) {
+      return { ok: false, error: await readErrorText(response) };
+    }
+
+    try {
+      const raw = await response.text();
+      if (!raw.trim()) return { ok: false };
+      try {
+        const parsed = JSON.parse(raw);
+        return { ok: true, json: JSON.stringify(parsed, null, 2) };
+      } catch {
+        return { ok: true, json: raw };
+      }
+    } catch {
+      return { ok: false };
+    }
   },
 
   // POST /auth/verify?token=...
@@ -298,5 +726,44 @@ export const AuthService = {
       return true;
     }
     return false;
+  },
+
+  async getTermsStatus(): Promise<TermsStatus | null> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return null;
+    try {
+      const response = await fetch(`${AUTH_API_URL}/terms/status`, {
+        headers: { Authorization: auth },
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as Record<string, unknown>;
+      return {
+        version: data.version != null ? String(data.version) : '',
+        acceptedVersion: data.acceptedVersion != null ? String(data.acceptedVersion) : '',
+        requiresAcceptance: Boolean(data.requiresAcceptance),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async acceptTerms(version?: string): Promise<boolean> {
+    const { token } = await getSession();
+    const auth = token ? bearer(token) : null;
+    if (!auth) return false;
+    try {
+      const response = await fetch(`${AUTH_API_URL}/terms/accept`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: auth,
+        },
+        body: JSON.stringify(version ? { version } : {}),
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
   },
 };

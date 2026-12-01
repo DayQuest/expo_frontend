@@ -1,41 +1,51 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { Platform, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamily, Palette } from '@/constants/theme';
+import { FontFamily } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useI18n } from '@/lib/i18n';
 
 /**
  * Bottom nav for Quest / Video / Profile.
  * Shared on native + web (old _layout.web.tsx hid the bar with height:100%).
  */
 export default function TabsLayout() {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Palette.header,
-        tabBarInactiveTintColor: Palette.body,
+        tabBarActiveTintColor: palette.header,
+        tabBarInactiveTintColor: palette.body,
         tabBarStyle: {
-          backgroundColor: Palette.prim,
-          borderTopColor: Palette.border,
+          backgroundColor: palette.prim,
+          borderTopColor: palette.border,
           borderTopWidth: StyleSheet.hairlineWidth,
-          height: Platform.select({ ios: 88, default: 64 }),
-          paddingTop: 6,
-          paddingBottom: Platform.select({ ios: 28, default: 10 }),
+          // A tab item needs ~52dp for icon + label (measured on web); the old
+          // fixed 64/88 height with padding left the label ~5px and clipped it.
+          height: 60 + insets.bottom,
+          paddingTop: 0,
+          paddingBottom: Math.max(insets.bottom, 8),
         },
         tabBarLabelStyle: {
-          fontFamily: FontFamily.medium,
+          fontFamily: FontFamily.semiBold,
           fontSize: 11,
+          lineHeight: 14,
           letterSpacing: -0.2,
         },
         sceneStyle: {
-          backgroundColor: Palette.base,
+          backgroundColor: palette.base,
         },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Quest',
+          title: t('tabs.quest'),
           tabBarIcon: ({ color, size }) => (
             <MaterialIcons name="home" color={color} size={size} />
           ),
@@ -44,7 +54,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="video"
         options={{
-          title: 'Video',
+          title: t('tabs.video'),
           tabBarIcon: ({ color, size }) => (
             <MaterialIcons name="play-arrow" color={color} size={size} />
           ),
@@ -53,7 +63,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t('tabs.profile'),
           tabBarIcon: ({ color, size }) => (
             <MaterialIcons name="person" color={color} size={size} />
           ),

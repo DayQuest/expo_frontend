@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 
+import { tSync } from '@/lib/i18n';
 import {
   formatReminderTime,
   NotificationPrefs,
@@ -24,7 +25,7 @@ function supportsScheduling(Notifications: ExpoNotifications): boolean {
 async function ensureAndroidChannel(Notifications: ExpoNotifications) {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync('quest_reminders', {
-    name: 'Quest Reminders',
+    name: tSync('reminders.channelName'),
     importance: Notifications.AndroidImportance.HIGH,
   });
 }
@@ -47,7 +48,7 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
   if (Platform.OS === 'web') {
     return {
       ok: true,
-      message: 'Preferences saved. Reminders schedule on iOS/Android only.',
+      message: tSync('reminders.webNote'),
     };
   }
 
@@ -55,7 +56,7 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
   if (!Notifications || !supportsScheduling(Notifications)) {
     return {
       ok: false,
-      message: 'Notifications need a rebuilt Dev Client (expo-notifications).',
+      message: tSync('reminders.needsDevClient'),
     };
   }
 
@@ -81,12 +82,12 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
     }
 
     if (!pushEnabled) {
-      return { ok: true, message: 'Push reminders disabled.' };
+      return { ok: true, message: tSync('reminders.disabledMsg') };
     }
 
     const allowed = await ensureNotificationPermissions();
     if (!allowed) {
-      return { ok: false, message: 'Notification permission denied.' };
+      return { ok: false, message: tSync('reminders.permissionDenied') };
     }
 
     await ensureAndroidChannel(Notifications);
@@ -95,8 +96,8 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
       await Notifications.scheduleNotificationAsync({
         identifier: MORNING_ID,
         content: {
-          title: 'Daily Quest',
-          body: 'Your new daily quest is ready! Start your day now.',
+          title: tSync('reminders.dailyQuestTitle'),
+          body: tSync('reminders.morningBody'),
           sound: true,
         },
         trigger: {
@@ -114,8 +115,8 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
       await Notifications.scheduleNotificationAsync({
         identifier: id,
         content: {
-          title: 'Daily Quest',
-          body: 'Remember to complete your daily quest!',
+          title: tSync('reminders.dailyQuestTitle'),
+          body: tSync('reminders.customBody'),
           sound: true,
         },
         trigger: {
@@ -127,11 +128,11 @@ export async function syncQuestReminders(): Promise<{ ok: boolean; message: stri
       });
     }
 
-    return { ok: true, message: 'Reminders updated.' };
+    return { ok: true, message: tSync('reminders.updatedMsg') };
   } catch {
     return {
       ok: false,
-      message: 'Could not schedule reminders on this platform.',
+      message: tSync('reminders.scheduleError'),
     };
   }
 }

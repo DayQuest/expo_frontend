@@ -23,21 +23,26 @@ Use a [development build](https://docs.expo.dev/develop/development-builds/intro
 
 ## Backend / API
 
-Production defaults (no `.env` needed):
-
-- API: `https://apiv2.dayquest.de`
-- Algorithm: `https://algorithm.dayquest.de`
-- CDN: `https://cdn.dayquest.de/...`
-
-The client talks to the **microservice gateway** contract (`/auth`, `/users`, `/quests`, `/videos`, …) — not the legacy `/api/...` paths.
-
-For local backend (`backend-development` on gateway port `8080`), copy `.env.example` to `.env`:
+All service base URLs are resolved in **`src/config/service-config.ts`**. Production is the default; one local switch derives the whole stack:
 
 ```bash
-EXPO_PUBLIC_API_BASE_URL=http://localhost:8080
-# Android emulator:
-# EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:8080
+# .env.local
+EXPO_PUBLIC_ENV=local
+EXPO_PUBLIC_LOCAL_HOST=192.168.178.135
 ```
+
+| Service | Production | Local (`EXPO_PUBLIC_LOCAL_HOST`) |
+| --- | --- | --- |
+| API | `https://apiv2.dayquest.de` | `http://<host>:8080` |
+| Algorithm | `https://algorithm.dayquest.de` | `http://<host>:8000` |
+| CDN | `https://cdn.dayquest.de/...` | `http://<host>:8090/...` |
+| Web app | `https://app.dayquest.de` | `http://<host>:8091` |
+
+Per-service overrides (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_ALGORITHM_URL`, `EXPO_PUBLIC_CDN_BASE_URL`, `EXPO_PUBLIC_CDN_VIDEO_URL`, …) win over the derived defaults. See `.env.example`.
+
+The local algorithm instance is expected at `http://<host>:8000` (the same upstream used by the host Nginx config). If the local algorithm runs elsewhere, set `EXPO_PUBLIC_ALGORITHM_URL`.
+
+The client talks to the **microservice gateway** contract (`/auth`, `/users`, `/quests`, `/videos`, …) — not the legacy `/api/...` paths.
 
 Restart Metro after changing env vars (`npx expo start -c`).
 

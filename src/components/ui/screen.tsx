@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Palette, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 type ScreenProps = {
   children: React.ReactNode;
@@ -30,6 +31,8 @@ export function Screen({
   refreshControl,
   safeArea = true,
 }: ScreenProps) {
+  const { palette } = useTheme();
+
   const body = scroll ? (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -51,16 +54,15 @@ export function Screen({
   );
 
   if (!safeArea) {
-    return <View style={[styles.safe, style]}>{framed}</View>;
+    return <View style={[styles.safe, { backgroundColor: palette.base }, style]}>{framed}</View>;
   }
 
-  return <SafeAreaView style={[styles.safe, style]}>{framed}</SafeAreaView>;
+  return <SafeAreaView style={[styles.safe, { backgroundColor: palette.base }, style]}>{framed}</SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Palette.base,
   },
   flex: {
     flex: 1,

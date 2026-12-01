@@ -1,7 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import { Palette } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useI18n } from '@/lib/i18n';
 import { getExpoVideo } from '@/lib/native/expo-video';
 
 function NativeLocalPreview({ uri }: { uri: string }) {
@@ -16,11 +17,14 @@ function NativeLocalPreview({ uri }: { uri: string }) {
 
 /** Local file preview — safe when ExpoVideo native module is missing. */
 export function LocalVideoPreview({ uri }: { uri: string }) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+
   if (!uri) {
     return (
-      <View style={[styles.fill, styles.fallback]}>
+      <View style={[styles.fill, styles.fallback, { backgroundColor: palette.scnd }]}>
         <AppText variant="normalBody" tone="body">
-          No video selected
+          {t('preview.noVideo')}
         </AppText>
       </View>
     );
@@ -28,12 +32,12 @@ export function LocalVideoPreview({ uri }: { uri: string }) {
 
   if (!getExpoVideo()) {
     return (
-      <View style={[styles.fill, styles.fallback]}>
+      <View style={[styles.fill, styles.fallback, { backgroundColor: palette.scnd }]}>
         <AppText variant="normalBody" tone="body">
-          Video preview needs a rebuilt Dev Client (expo-video).
+          {t('preview.needsDevClient')}
         </AppText>
         <AppText variant="smallBody" tone="body">
-          You can still publish this file.
+          {t('preview.canStillPublish')}
         </AppText>
       </View>
     );
@@ -50,7 +54,6 @@ const styles = StyleSheet.create({
   fallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Palette.scnd,
     gap: 8,
     padding: 16,
   },

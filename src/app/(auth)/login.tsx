@@ -1,17 +1,23 @@
-import { Link, router } from 'expo-router';
+import { Link, router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
+import { useI18n } from '@/lib/i18n';
 
 export default function LoginScreen() {
   const { refreshSession } = useAuth();
+  const { palette } = useTheme();
+  const { t } = useI18n();
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [usernameError, setUsernameError] = useState<string | null>(null);
@@ -32,11 +38,11 @@ export default function LoginScreen() {
     setFormInfo(null);
 
     if (!username.trim()) {
-      setUsernameError('Username is required');
+      setUsernameError(t('auth.loginErrorUsernameEmpty'));
       hasError = true;
     }
     if (!password) {
-      setPasswordError('Password is required');
+      setPasswordError(t('auth.loginErrorPasswordEmpty'));
       hasError = true;
     }
     if (hasError) return;
@@ -44,12 +50,23 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const result = await AuthService.login(username.trim(), password);
-      if (result === null) {
-        setFormError('Network error. Please try again.');
+      if (result.status === 'network_error') {
+        setFormError(t('auth.loginErrorNetwork'));
         return;
       }
-      if (!result) {
-        setFormError('Login failed. Check username and password.');
+      if (result.status === 'two_factor_required') {
+        router.push({
+          pathname: '/(auth)/two-factor' as unknown as '/(auth)/login',
+          params: {
+            challengeToken: result.challengeToken,
+            method: result.method,
+            username: result.username,
+          },
+        } as unknown as Href);
+        return;
+      }
+      if (result.status !== 'success') {
+        setFormError(t('auth.loginErrorFailed'));
         return;
       }
       await refreshSession();
@@ -63,7 +80,7 @@ export default function LoginScreen() {
     setFormError(null);
     setFormInfo(null);
     if (!resetEmail.trim()) {
-      setFormError('Enter your email address');
+      setFormError(t('auth.resetEmailRequired'));
       return;
     }
     setResetLoading(true);
@@ -77,7 +94,7 @@ export default function LoginScreen() {
           params: { email },
         });
       } else {
-        setFormError('Could not send reset email.');
+        setFormError(t('auth.resetEmailFailed'));
       }
     } finally {
       setResetLoading(false);
@@ -87,15 +104,16 @@ export default function LoginScreen() {
   return (
     <Screen scroll contentStyle={styles.screen}>
       <View style={styles.hero}>
-        <AppText variant="bigHeader">Log in</AppText>
+        <BrandLogo height={32} style={styles.logo} />
+        <AppText variant="bigHeader">{t('auth.loginTitle')}</AppText>
         <AppText variant="normalBody" tone="body" style={styles.subtitle}>
-          Welcome back to DayQuest.
+          {t('auth.loginSubtitle')}
         </AppText>
       </View>
 
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { backgroundColor: palette.prim }]}>
         <TextField
-          label="Username"
+          label={t('auth.username')}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="username"
@@ -106,7 +124,7 @@ export default function LoginScreen() {
           editable={!loading}
         />
         <TextField
-          label="Password"
+          label={t('auth.password')}
           secureTextEntry
           autoComplete="password"
           textContentType="password"
@@ -125,14 +143,14 @@ export default function LoginScreen() {
           }}
           style={styles.forgot}>
           <AppText variant="smallBody" tone="body">
-            Forgot password?
+            {t('auth.forgotPassword')}
           </AppText>
         </Pressable>
 
         {showForgot ? (
           <View style={styles.resetBlock}>
             <TextField
-              label="Email"
+              label={t('auth.email')}
               autoCapitalize="none"
               keyboardType="email-address"
               autoComplete="email"
@@ -141,7 +159,7 @@ export default function LoginScreen() {
               editable={!resetLoading}
             />
             <Button
-              label="Send reset link"
+              label={t('auth.sendResetLink')}
               size="medium"
               variant="outline"
               loading={resetLoading}
@@ -155,32 +173,32 @@ export default function LoginScreen() {
                 })
               }>
               <AppText variant="smallBody" tone="body">
-                Already have a reset token?
+                {t('auth.alreadyHaveResetToken')}
               </AppText>
             </Pressable>
           </View>
         ) : null}
 
         {formError ? (
-          <AppText variant="smallBody" style={styles.error}>
+          <AppText variant="smallBody" tone="danger">
             {formError}
           </AppText>
         ) : null}
         {formInfo ? (
-          <AppText variant="smallBody" style={styles.info}>
+          <AppText variant="smallBody" tone="success">
             {formInfo}
           </AppText>
         ) : null}
 
-        <Button label="Log in" loading={loading} onPress={onLogin} />
+        <Button label={t('auth.logIn')} loading={loading} onPress={onLogin} />
 
         <View style={styles.footer}>
           <AppText variant="smallBody" tone="body">
-            No account?
+            {t('auth.noAccount')}
           </AppText>
           <Link href="/(auth)/register" asChild>
             <Pressable>
-              <AppText variant="smallBody">Register</AppText>
+              <AppText variant="smallBody">{t('auth.register')}</AppText>
             </Pressable>
           </Link>
         </View>
@@ -199,11 +217,13 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     marginTop: Spacing.six,
   },
+  logo: {
+    marginBottom: Spacing.four,
+  },
   subtitle: {
     maxWidth: 280,
   },
   sheet: {
-    backgroundColor: Palette.prim,
     borderRadius: Radius.sheet,
     padding: Spacing.four,
     gap: Spacing.three,
@@ -213,12 +233,6 @@ const styles = StyleSheet.create({
   },
   resetBlock: {
     gap: Spacing.two,
-  },
-  error: {
-    color: '#E57373',
-  },
-  info: {
-    color: '#81C784',
   },
   footer: {
     flexDirection: 'row',

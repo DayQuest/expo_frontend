@@ -14,8 +14,13 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "DayQuest needs camera access to record your quest video.",
         "NSMicrophoneUsageDescription": "DayQuest needs microphone access to record audio with your quest video.",
-        "NSPhotoLibraryUsageDescription": "DayQuest needs photo library access to pick a quest video."
+        "NSPhotoLibraryUsageDescription": "DayQuest needs photo library access to pick a quest video.",
+        "NSPhotoLibraryAddUsageDescription": "DayQuest needs permission to save downloaded quest videos to your photo library."
       }
+    },
+    "locales": {
+      "de": "./locales/de.json",
+      "en": "./locales/en.json"
     },
     "android": {
       "adaptiveIcon": {
@@ -35,6 +40,11 @@
       ]
     },
     "web": {
+      "name": "DayQuest",
+      "shortName": "DayQuest",
+      "display": "standalone",
+      "themeColor": "#0C0C0C",
+      "backgroundColor": "#0C0C0C",
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },

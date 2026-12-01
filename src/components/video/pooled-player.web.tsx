@@ -1,0 +1,131 @@
+import { MaterialIcons } from '@expo/vector-icons';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { useI18n } from '@/lib/i18n';
+
+type PooledPlayerProps = {
+  uri: string;
+  thumbnailUrl?: string;
+  active: boolean;
+  onSingleTap: () => void;
+  onDoubleTap: () => void;
+};
+
+/** Web HTML5 video player with muted autoplay, visibility pause, and mute toggle. */
+export function PooledPlayer({
+  uri,
+  thumbnailUrl,
+  active,
+  onSingleTap,
+  onDoubleTap,
+}: PooledPlayerProps) {
+  const { t } = useI18n();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastTap = useRef(0);
+  const [muted, setMuted] = useState(true);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+
+    const syncPlayback = () => {
+      const visible = typeof document === 'undefined' || !document.hidden;
+      if (active && visible) {
+        void el.play().catch(() => {});
+      } else {
+        el.pause();
+      }
+    };
+
+    syncPlayback();
+
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', syncPlayback);
+    return () => {
+      document.removeEventListener('visibilitychange', syncPlayback);
+    };
+  }, [active, uri]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
+
+  return (
+    <View style={styles.fill}>
+      <Pressable
+        style={styles.fill}
+        onPress={() => {
+          const now = Date.now();
+          if (now - lastTap.current < 280) {
+            onDoubleTap();
+            lastTap.current = 0;
+            return;
+          }
+          lastTap.current = now;
+          setTimeout(() => {
+            if (lastTap.current === now) {
+              onSingleTap();
+              const el = videoRef.current;
+              if (!el) return;
+              if (el.paused) void el.play().catch(() => {});
+              else el.pause();
+            }
+          }, 280);
+        }}>
+        <video
+          ref={videoRef}
+          src={uri}
+          poster={thumbnailUrl}
+          playsInline
+          loop
+          muted={muted}
+          preload="metadata"
+          style={videoStyle}
+        />
+      </Pressable>
+
+      <Pressable
+        onPress={(e) => {
+          e.stopPropagation();
+          setMuted((prev) => !prev);
+        }}
+        accessibilityLabel={muted ? t('video.unmuteLabel') : t('video.muteLabel')}
+        style={styles.muteButton}>
+        <MaterialIcons
+          name={muted ? 'volume-off' : 'volume-up'}
+          size={18}
+          color="#FFFFFF"
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+const videoStyle: React.CSSProperties = {
+  width: '100%',
+  height: '100%',
+  objectFit: 'cover',
+  backgroundColor: '#000',
+  pointerEvents: 'none',
+};
+
+const styles = StyleSheet.create({
+  fill: {
+    ...StyleSheet.absoluteFill,
+  },
+  muteButton: {
+    position: 'absolute',
+    top: 72,
+    right: 16,
+    zIndex: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

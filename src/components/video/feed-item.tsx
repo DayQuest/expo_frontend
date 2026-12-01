@@ -1,12 +1,15 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Animated, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 
+import { SocialShareSheet } from '@/components/social/social-share-sheet';
 import { AppText } from '@/components/ui/app-text';
 import { PooledPlayer } from '@/components/video/pooled-player';
-import { Palette, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { downloadAndShareVideo } from '@/lib/api/download-service';
+import { useAuth } from '@/lib/auth/auth-context';
+import { useI18n } from '@/lib/i18n';
 import type { FeedVideo } from '@/lib/models/video';
 
 type FeedItemProps = {
@@ -34,9 +37,12 @@ export function FeedItem({
   onOpenProfile,
   onToast,
 }: FeedItemProps) {
+  const { requireAuth } = useAuth();
+  const { t } = useI18n();
   const [heartVisible, setHeartVisible] = useState(false);
   const [heartScale] = useState(() => new Animated.Value(0));
   const [busyDownload, setBusyDownload] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const pulseHeart = () => {
     setHeartVisible(true);
@@ -48,20 +54,13 @@ export function FeedItem({
   };
 
   const onDoubleTapLike = () => {
+    if (!requireAuth(t('guest.reasonVoteVideo'))) return;
     if (!video.liked) onToggleLike();
     pulseHeart();
   };
 
-  const onShare = async () => {
-    try {
-      await Share.share({
-        message: `${video.title}\n${video.cdnUrl}`,
-        url: video.cdnUrl,
-        title: video.title || 'DayQuest',
-      });
-    } catch {
-      onToast?.('Share cancelled.');
-    }
+  const onShare = () => {
+    setShareOpen(true);
   };
 
   const onDownload = async () => {
@@ -107,19 +106,21 @@ export function FeedItem({
 
       <View style={styles.meta} pointerEvents="box-none">
         <Pressable onPress={onOpenProfile}>
-          <AppText variant="mediumHeader">@{video.username}</AppText>
+          <AppText variant="mediumHeader" style={styles.overlayText}>
+            @{video.username}
+          </AppText>
         </Pressable>
-        <AppText variant="bigBody" numberOfLines={2}>
-          {video.title || 'Untitled'}
+        <AppText variant="bigBody" style={styles.overlayText} numberOfLines={2}>
+          {video.title || t('video.untitled')}
         </AppText>
         {video.description ? (
-          <AppText variant="normalBody" tone="body" numberOfLines={3}>
+          <AppText variant="normalBody" style={styles.overlaySubtext} numberOfLines={3}>
             {video.description}
           </AppText>
         ) : null}
         {video.questTitle && video.questTitle !== 'NONE' ? (
-          <AppText variant="smallBody" tone="body" numberOfLines={1}>
-            Quest: {video.questTitle}
+          <AppText variant="smallBody" style={styles.overlaySubtext} numberOfLines={1}>
+            {t('video.questPrefix', { title: video.questTitle })}
           </AppText>
         ) : null}
       </View>
@@ -137,15 +138,27 @@ export function FeedItem({
           active={video.disliked}
           onPress={onToggleDislike}
         />
-        <ActionButton icon="chat-bubble-outline" label="Chat" onPress={onOpenComments} />
-        <ActionButton icon="share" label="Share" onPress={onShare} />
+        <ActionButton icon="chat-bubble-outline" label={t('video.actionChat')} onPress={onOpenComments} />
+        <ActionButton icon="share" label={t('video.actionShare')} onPress={onShare} />
         <ActionButton
           icon={busyDownload ? 'hourglass-empty' : 'download'}
-          label="Save"
+          label={t('video.actionSave')}
           onPress={onDownload}
         />
-        <ActionButton icon="flag" label="Report" onPress={onOpenReport} />
+        <ActionButton icon="flag" label={t('video.actionReport')} onPress={onOpenReport} />
       </View>
+
+      <SocialShareSheet
+        visible={shareOpen}
+        video={{
+          uuid: video.uuid,
+          title: video.title,
+          username: video.username,
+          cdnUrl: video.cdnUrl,
+        }}
+        onClose={() => setShareOpen(false)}
+        onToast={onToast}
+      />
     </View>
   );
 }
@@ -163,8 +176,10 @@ function ActionButton({
 }) {
   return (
     <Pressable style={styles.actionBtn} onPress={onPress}>
-      <MaterialIcons name={icon} size={26} color={active ? Palette.header : '#FFFFFF'} />
-      <AppText variant="smallBody">{label}</AppText>
+      <MaterialIcons name={icon} size={26} color={active ? '#FFFFFF' : 'rgba(255,255,255,0.88)'} />
+      <AppText variant="smallBody" style={styles.overlayText}>
+        {label}
+      </AppText>
     </Pressable>
   );
 }
@@ -194,6 +209,12 @@ const styles = StyleSheet.create({
     right: 88,
     bottom: Spacing.five,
     gap: Spacing.one,
+  },
+  overlayText: {
+    color: '#FFFFFF',
+  },
+  overlaySubtext: {
+    color: 'rgba(255,255,255,0.78)',
   },
   actions: {
     position: 'absolute',

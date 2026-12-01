@@ -9,6 +9,7 @@ import { storage } from '@/lib/storage';
 // Non-secret metadata in AsyncStorage
 export const SessionKeys = {
   isLoggedIn: 'isLoggedIn',
+  isGuest: 'isGuest',
   currentUser: 'currentUser',
   userId: 'userId',
   userUUID: 'userUUID',
@@ -26,6 +27,7 @@ const SecureKeys = {
 
 export type SessionSnapshot = {
   isLoggedIn: boolean;
+  isGuest: boolean;
   username: string | null;
   token: string | null;
   refreshToken: string | null;
@@ -106,20 +108,24 @@ async function writeTokens(accessToken: string, refreshToken?: string | null) {
 }
 
 export async function getSession(): Promise<SessionSnapshot> {
-  const [isLoggedIn, username, uuid] = await storage.multiGet([
+  const [isLoggedInRaw, username, uuid, isGuestRaw] = await storage.multiGet([
     SessionKeys.isLoggedIn,
     SessionKeys.currentUser,
     SessionKeys.userUUID,
+    SessionKeys.isGuest,
   ]);
 
   const [token, refreshToken] = await Promise.all([readAccessToken(), readRefreshToken()]);
 
-  const flag = isLoggedIn[1] === 'true';
+  const flag = isLoggedInRaw[1] === 'true';
   // Flag alone is not enough — need identity + access token
   const hasCredentials = Boolean(username[1] && uuid[1] && token);
+  const isLoggedIn = flag && hasCredentials;
+  const isGuest = !isLoggedIn && isGuestRaw[1] === 'true';
 
   return {
-    isLoggedIn: flag && hasCredentials,
+    isLoggedIn,
+    isGuest,
     username: username[1],
     token,
     refreshToken,
@@ -139,6 +145,7 @@ export async function setSessionUser(
     throw new Error('Refusing to store incomplete session identity');
   }
   await writeTokens(accessToken, refreshToken);
+  await storage.removeItem(SessionKeys.isGuest);
   await storage.multiSet([
     [SessionKeys.currentUser, cleanUser],
     [SessionKeys.userUUID, cleanUuid],
@@ -153,6 +160,15 @@ export async function setLoggedInFlag(value: boolean) {
   await storage.setItem(SessionKeys.isLoggedIn, value ? 'true' : 'false');
 }
 
+export async function setGuestMode(enabled: boolean) {
+  if (enabled) {
+    await clearSession();
+    await storage.setItem(SessionKeys.isGuest, 'true');
+    return;
+  }
+  await storage.removeItem(SessionKeys.isGuest);
+}
+
 // Full wipe including SecureStore
 export async function clearSession() {
   await Promise.all([
@@ -160,6 +176,7 @@ export async function clearSession() {
     deleteSecureItem(SecureKeys.refreshToken),
     storage.multiRemove([
       SessionKeys.isLoggedIn,
+      SessionKeys.isGuest,
       SessionKeys.currentUser,
       SessionKeys.currentUserToken,
       SessionKeys.accessToken,

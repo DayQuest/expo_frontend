@@ -1,18 +1,31 @@
-export type LegalDocId = 'agb' | 'datenschutz';
+import { LEGALS_API_URL } from '@/constants/api';
+import { LEGAL_FALLBACK_CONTENT, type LegalDocId } from '@/constants/legal-fallback';
+import type { SupportedLanguage, TranslationKey } from '@/lib/i18n';
 
-// Public site only — gateway has no /legals routes
+export type { LegalDocId };
+
 export const LEGAL_DOCS: Record<
   LegalDocId,
-  { title: string; apiPath: string; webFallback: string }
+  { titleKey: TranslationKey; webFallback: string }
 > = {
   agb: {
-    title: 'Terms of Service',
-    apiPath: 'https://dayquest.de/terms',
+    titleKey: 'settings.termsOfService',
     webFallback: 'https://dayquest.de/terms',
   },
   datenschutz: {
-    title: 'Privacy Policy',
-    apiPath: 'https://dayquest.de/privacy',
+    titleKey: 'settings.privacyPolicy',
     webFallback: 'https://dayquest.de/privacy',
   },
+  imprint: {
+    titleKey: 'settings.imprint',
+    webFallback: 'https://dayquest.de/imprint',
+  },
 };
+
+export function getLegalDocUrl(docId: LegalDocId, lang: SupportedLanguage): string {
+  return `${LEGALS_API_URL}/${docId}?lang=${lang}`;
+}
+
+export function getLegalOfflineFallback(docId: LegalDocId, lang: SupportedLanguage): string {
+  return LEGAL_FALLBACK_CONTENT[docId][lang] ?? LEGAL_FALLBACK_CONTENT[docId].de;
+}

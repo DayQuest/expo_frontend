@@ -6,27 +6,47 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
-import { LEGAL_DOCS, type LegalDocId } from '@/constants/legal';
-import { Palette, Spacing } from '@/constants/theme';
+import {
+  getLegalDocUrl,
+  getLegalOfflineFallback,
+  LEGAL_DOCS,
+  type LegalDocId,
+} from '@/constants/legal';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useI18n } from '@/lib/i18n';
+import { firstParam } from '@/lib/route-params';
 
-function isLegalDocId(value: string | undefined): value is LegalDocId {
-  return value === 'agb' || value === 'datenschutz';
+function resolveLegalDocId(value: string | undefined): LegalDocId | null {
+  if (value === 'agb' || value === 'datenschutz' || value === 'imprint') {
+    return value;
+  }
+  if (value === 'impressum') {
+    return 'imprint';
+  }
+  return null;
 }
 
 export default function LegalDocumentScreen() {
-  const { doc } = useLocalSearchParams<{ doc?: string }>();
-  const docId = isLegalDocId(doc) ? doc : null;
+  const { palette } = useTheme();
+  const { language, t } = useI18n();
+  const params = useLocalSearchParams<{ doc?: string | string[] }>();
+  const rawDoc = firstParam(params.doc);
+  const docId = resolveLegalDocId(rawDoc);
   const meta = docId ? LEGAL_DOCS[docId] : null;
 
   const [body, setBody] = useState('');
+  const [usingFallback, setUsingFallback] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [activeDocId, setActiveDocId] = useState(docId);
+  const requestKey = `${docId ?? ''}:${language}`;
+  const [activeRequestKey, setActiveRequestKey] = useState(requestKey);
 
-  if (docId !== activeDocId) {
-    setActiveDocId(docId);
+  if (requestKey !== activeRequestKey) {
+    setActiveRequestKey(requestKey);
     setBody('');
+    setUsingFallback(false);
     setLoading(true);
     setError(null);
   }
@@ -35,25 +55,36 @@ export default function LegalDocumentScreen() {
     let cancelled = false;
 
     (async () => {
-      if (!meta) {
+      if (!docId || !meta) {
         await Promise.resolve();
         if (!cancelled) {
-          setError('Unknown document.');
+          setError(t('legal.unknownDoc'));
           setLoading(false);
         }
         return;
       }
 
       try {
-        const response = await fetch(meta.apiPath);
+        const response = await fetch(getLegalDocUrl(docId, language));
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = (await response.text()).trim();
         if (!text) throw new Error('Empty document');
-        if (!cancelled) setBody(text);
+        if (!cancelled) {
+          setBody(text);
+          setUsingFallback(false);
+          setError(null);
+        }
       } catch {
         if (!cancelled) {
-          setError('Could not load document.');
-          setBody('');
+          const fallback = getLegalOfflineFallback(docId, language);
+          if (fallback) {
+            setBody(fallback);
+            setUsingFallback(true);
+            setError(null);
+          } else {
+            setError(t('legal.loadError'));
+            setBody('');
+          }
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -63,7 +94,7 @@ export default function LegalDocumentScreen() {
     return () => {
       cancelled = true;
     };
-  }, [meta, retryCount]);
+  }, [docId, language, meta, retryCount, t]);
 
   const openWeb = async () => {
     if (!meta) return;
@@ -73,6 +104,7 @@ export default function LegalDocumentScreen() {
   const retry = () => {
     setLoading(true);
     setError(null);
+    setUsingFallback(false);
     setBody('');
     setRetryCount((count) => count + 1);
   };
@@ -80,17 +112,17 @@ export default function LegalDocumentScreen() {
   return (
     <Screen scroll contentStyle={styles.screen}>
       <Button
-        label="Back"
+        label={t('common.back')}
         variant="subtle"
         size="small"
         fullWidth={false}
         onPress={() => router.back()}
       />
-      <AppText variant="largeHeader">{meta?.title ?? 'Legal'}</AppText>
+      <AppText variant="largeHeader">{meta ? t(meta.titleKey) : t('legal.titleFallback')}</AppText>
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={Palette.header} />
+          <ActivityIndicator color={palette.header} />
         </View>
       ) : null}
 
@@ -99,8 +131,36 @@ export default function LegalDocumentScreen() {
           <AppText variant="normalBody" tone="body">
             {error}
           </AppText>
-          <Button label="Retry" size="medium" variant="outline" onPress={retry} />
-          <Button label="Open in browser" size="medium" onPress={openWeb} />
+          <Button label={t('common.retry')} size="medium" variant="outline" onPress={retry} />
+          <Button label={t('legal.openInBrowser')} size="medium" onPress={openWeb} />
+        </View>
+      ) : null}
+
+      {!loading && !error && usingFallback ? (
+        <View
+          style={[
+            styles.offlineCard,
+            { backgroundColor: palette.prim, borderColor: palette.border },
+          ]}>
+          <AppText variant="smallBody" tone="body">
+            {t('legal.offlineNotice')}
+          </AppText>
+          <View style={styles.offlineActions}>
+            <Button
+              label={t('common.retry')}
+              size="small"
+              variant="outline"
+              fullWidth={false}
+              onPress={retry}
+            />
+            <Button
+              label={t('legal.openInBrowser')}
+              size="small"
+              variant="subtle"
+              fullWidth={false}
+              onPress={openWeb}
+            />
+          </View>
         </View>
       ) : null}
 
@@ -121,6 +181,17 @@ const styles = StyleSheet.create({
   center: {
     gap: Spacing.three,
     paddingVertical: Spacing.four,
+  },
+  offlineCard: {
+    borderRadius: Radius.card,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  offlineActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
   },
   body: {
     lineHeight: 22,

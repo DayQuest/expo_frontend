@@ -6,8 +6,11 @@ import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { AuthService } from '@/lib/auth/auth-service';
+import { useI18n } from '@/lib/i18n';
+import { firstParam } from '@/lib/route-params';
 
 type ResetParams = {
   token?: string;
@@ -20,8 +23,11 @@ type ResetParams = {
  * Manual token entry is supported when the link only delivers an email code.
  */
 export default function ResetPasswordScreen() {
+  const { palette } = useTheme();
+  const { t } = useI18n();
   const params = useLocalSearchParams<ResetParams>();
-  const linkToken = (Array.isArray(params.token) ? params.token[0] : params.token)?.trim() ?? '';
+  const linkToken = firstParam(params.token).trim();
+  const emailParam = firstParam(params.email).trim();
 
   const [token, setToken] = useState(linkToken);
   const [seenLinkToken, setSeenLinkToken] = useState(linkToken);
@@ -45,20 +51,20 @@ export default function ResetPasswordScreen() {
     let invalid = false;
 
     if (!token.trim()) {
-      setTokenError('Reset token is required');
+      setTokenError(t('auth.resetErrorTokenEmpty'));
       invalid = true;
     } else setTokenError(null);
 
     if (!password) {
-      setPasswordError('New password is required');
+      setPasswordError(t('auth.resetErrorPasswordEmpty'));
       invalid = true;
     } else if (password.length < 6) {
-      setPasswordError('Password must be at least 6 characters');
+      setPasswordError(t('auth.resetErrorPasswordShort'));
       invalid = true;
     } else setPasswordError(null);
 
     if (confirm !== password) {
-      setConfirmError('Passwords do not match');
+      setConfirmError(t('auth.resetErrorPasswordMatch'));
       invalid = true;
     } else setConfirmError(null);
 
@@ -68,10 +74,10 @@ export default function ResetPasswordScreen() {
     try {
       const ok = await AuthService.resetPassword(token.trim(), password);
       if (!ok) {
-        setFormError('Invalid or expired token. Request a new reset email.');
+        setFormError(t('auth.resetErrorInvalidToken'));
         return;
       }
-      setFormInfo('Password updated. You can log in now.');
+      setFormInfo(t('auth.resetSuccess'));
       setTimeout(() => router.replace('/(auth)/login'), 900);
     } finally {
       setLoading(false);
@@ -81,17 +87,17 @@ export default function ResetPasswordScreen() {
   return (
     <Screen scroll contentStyle={styles.screen}>
       <View style={styles.hero}>
-        <AppText variant="bigHeader">Reset password</AppText>
+        <AppText variant="bigHeader">{t('auth.resetTitle')}</AppText>
         <AppText variant="normalBody" tone="body" style={styles.subtitle}>
-          {params.email
-            ? `Enter the token from the email sent to ${params.email}.`
-            : 'Paste the token from your reset email, then choose a new password.'}
+          {emailParam
+            ? t('auth.resetSubtitleEmail', { email: emailParam })
+            : t('auth.resetSubtitleDefault')}
         </AppText>
       </View>
 
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, { backgroundColor: palette.prim }]}>
         <TextField
-          label="Reset token"
+          label={t('auth.resetTokenLabel')}
           autoCapitalize="none"
           autoCorrect={false}
           value={token}
@@ -100,7 +106,7 @@ export default function ResetPasswordScreen() {
           editable={!loading}
         />
         <TextField
-          label="New password"
+          label={t('auth.newPasswordLabel')}
           secureTextEntry
           autoComplete="new-password"
           textContentType="newPassword"
@@ -111,7 +117,7 @@ export default function ResetPasswordScreen() {
           valid={password.length >= 6}
         />
         <TextField
-          label="Confirm password"
+          label={t('auth.confirmPasswordLabel')}
           secureTextEntry
           autoComplete="new-password"
           textContentType="newPassword"
@@ -123,22 +129,22 @@ export default function ResetPasswordScreen() {
         />
 
         {formError ? (
-          <AppText variant="smallBody" style={styles.error}>
+          <AppText variant="smallBody" tone="danger">
             {formError}
           </AppText>
         ) : null}
         {formInfo ? (
-          <AppText variant="smallBody" style={styles.info}>
+          <AppText variant="smallBody" tone="success">
             {formInfo}
           </AppText>
         ) : null}
 
-        <Button label="Set new password" loading={loading} onPress={onSubmit} />
+        <Button label={t('auth.setNewPasswordButton')} loading={loading} onPress={onSubmit} />
 
         <View style={styles.footer}>
           <Link href="/(auth)/login" asChild>
             <Pressable>
-              <AppText variant="smallBody">Back to log in</AppText>
+              <AppText variant="smallBody">{t('twoFactor.backToLogin')}</AppText>
             </Pressable>
           </Link>
         </View>
@@ -161,16 +167,9 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
   sheet: {
-    backgroundColor: Palette.prim,
     borderRadius: Radius.sheet,
     padding: Spacing.four,
     gap: Spacing.three,
-  },
-  error: {
-    color: '#E57373',
-  },
-  info: {
-    color: '#81C784',
   },
   footer: {
     alignItems: 'center',

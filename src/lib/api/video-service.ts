@@ -9,12 +9,16 @@ import { AuthService } from '@/lib/auth/auth-service';
 import { parseFeedVideo, type FeedVideo } from '@/lib/models/video';
 
 export type VideoComment = {
+  id?: string;
+  userUuid?: string;
   username?: string;
   content?: string;
   [key: string]: unknown;
 };
 
 type VoteAction = 'like' | 'unlike' | 'dislike' | 'undislike';
+
+export const ALGORITHM_TIMEOUT_MS = 3500;
 
 function cleanVideoId(id: string) {
   let clean = id.trim();
@@ -28,7 +32,7 @@ async function getVideoDetails(videoId: string): Promise<FeedVideo | null> {
   if (!id) return null;
   const raw = await apiRequest<Record<string, unknown>>(`${VIDEO_API_URL}/${id}`);
   if (!raw) {
-    return parseFeedVideo({ uuid: id, filePath: `${id}.mp4`, title: 'Recommended Video' });
+    return null;
   }
   return parseFeedVideo(raw);
 }
@@ -36,6 +40,12 @@ async function getVideoDetails(videoId: string): Promise<FeedVideo | null> {
 async function fetchAlgorithmIds(count = 10): Promise<string[]> {
   const token = await AuthService.getUserToken();
   const userId = await AuthService.getUserUUID();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timeoutId = controller
+    ? setTimeout(() => {
+        controller.abort();
+      }, ALGORITHM_TIMEOUT_MS)
+    : undefined;
 
   try {
     const response = await fetch(`${ALGORITHM_URL}/nextVideos`, {
@@ -45,6 +55,7 @@ async function fetchAlgorithmIds(count = 10): Promise<string[]> {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ userId, count }),
+      ...(controller ? { signal: controller.signal } : {}),
     });
     if (!response.ok) return [];
 
@@ -58,6 +69,10 @@ async function fetchAlgorithmIds(count = 10): Promise<string[]> {
     return [];
   } catch {
     return [];
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 
@@ -85,10 +100,28 @@ export const VideoService = {
     return detailed.filter((v): v is FeedVideo => Boolean(v));
   },
 
-  async fetchFollowing(): Promise<FeedVideo[]> {
-    // No /following route — recent videos fallback
-    const raw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=0&size=20`);
-    return pageContent(raw)
+  async getVideo(videoUuid: string): Promise<FeedVideo | null> {
+    const id = cleanVideoId(videoUuid);
+    if (!id) return null;
+    const raw = await apiRequest<Record<string, unknown>>(
+      `${VIDEO_API_URL}/${encodeURIComponent(id)}`,
+    );
+    return raw ? parseFeedVideo(raw) : null;
+  },
+
+  async fetchFollowing(page = 0, size = 20): Promise<FeedVideo[]> {
+    const raw = await apiRequest<unknown>(
+      `${VIDEO_API_URL}/following?page=${page}&size=${size}`,
+    );
+    if (raw !== null) {
+      return pageContent(raw)
+        .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
+        .filter((v) => v.uuid && v.uuid !== 'default_video');
+    }
+
+    // Safe fallback if /videos/following is unavailable on an older gateway
+    const fallbackRaw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=${page}&size=${size}`);
+    return pageContent(fallbackRaw)
       .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
       .filter((v) => v.uuid && v.uuid !== 'default_video');
   },

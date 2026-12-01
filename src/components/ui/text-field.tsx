@@ -13,10 +13,10 @@ import { AppText } from '@/components/ui/app-text';
 import {
   FontFamily,
   letterSpacing,
-  Palette,
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 export type TextFieldProps = TextInputProps & {
   label?: string;
@@ -34,14 +34,15 @@ export function TextField({
   secureTextEntry,
   ...rest
 }: TextFieldProps) {
+  const { palette } = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(secureTextEntry));
 
   const borderColor = error
-    ? Palette.danger
+    ? palette.danger
     : focused
-      ? Palette.borderStrong
-      : Palette.border;
+      ? palette.borderStrong
+      : palette.border;
 
   return (
     <View style={[styles.wrapper, containerStyle]}>
@@ -50,17 +51,21 @@ export function TextField({
           {label}
         </AppText>
       ) : null}
-      <View style={[styles.field, { borderColor }]}>
+      <View
+        style={[
+          styles.field,
+          { borderColor, backgroundColor: palette.scnd },
+        ]}>
         {valid ? (
           <MaterialIcons
             name="check-circle"
             size={20}
-            color={Palette.success}
+            color={palette.successText}
             style={styles.leadingIcon}
           />
         ) : null}
         <TextInput
-          placeholderTextColor={Palette.body}
+          placeholderTextColor={palette.body}
           secureTextEntry={secureTextEntry ? hidden : false}
           onFocus={(e) => {
             setFocused(true);
@@ -72,6 +77,7 @@ export function TextField({
           }}
           style={[
             styles.input,
+            { color: palette.header },
             valid && styles.inputWithIcon,
             style,
           ]}
@@ -81,14 +87,14 @@ export function TextField({
           <MaterialIcons
             name={hidden ? 'visibility-off' : 'visibility'}
             size={20}
-            color={Palette.body}
+            color={palette.body}
             onPress={() => setHidden((v) => !v)}
             style={styles.trailingIcon}
           />
         ) : null}
       </View>
       {error ? (
-        <AppText variant="smallBody" style={styles.error}>
+        <AppText variant="smallBody" tone="danger" style={styles.error}>
           {error}
         </AppText>
       ) : null}
@@ -108,14 +114,12 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderWidth: 1,
     borderRadius: Radius.field,
-    backgroundColor: Palette.scnd,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.three,
   },
   input: {
     flex: 1,
-    color: Palette.header,
     fontFamily: FontFamily.medium,
     fontSize: 14,
     lineHeight: 18,
@@ -132,7 +136,6 @@ const styles = StyleSheet.create({
     marginLeft: Spacing.two,
   },
   error: {
-    color: '#E57373',
     marginLeft: Spacing.one,
   },
 });

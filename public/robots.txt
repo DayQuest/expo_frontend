@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /settings
+Disallow: /edit-profile
+Disallow: /camera
+Disallow: /camera-publish

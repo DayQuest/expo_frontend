@@ -2,15 +2,25 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { AuthService } from '@/lib/auth/auth-service';
+import { getSession } from '@/lib/auth/session';
 
 type AuthContextValue = {
   isReady: boolean;
   isLoggedIn: boolean;
+  isGuest: boolean;
   // Cached session kept after network validation failure
   sessionUnverified: boolean;
   username: string | null;
+  termsAcceptanceRequired: boolean;
+  termsVersion: string | null;
+  authPromptReason: string | null;
   refreshSession: () => Promise<void>;
   signOut: () => Promise<void>;
+  enterGuestMode: () => Promise<void>;
+  exitGuestMode: () => Promise<void>;
+  acceptTerms: () => Promise<boolean>;
+  requireAuth: (reason?: string) => boolean;
+  dismissAuthPrompt: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -19,29 +29,40 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isGuest, setIsGuest] = useState(false);
   const [sessionUnverified, setSessionUnverified] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
+  const [termsAcceptanceRequired, setTermsAcceptanceRequired] = useState(false);
+  const [termsVersion, setTermsVersion] = useState<string | null>(null);
+  const [authPromptReason, setAuthPromptReason] = useState<string | null>(null);
   const validatingRef = useRef(false);
 
-  const applyLoggedOut = useCallback(() => {
+  const applyLoggedOut = useCallback((guest = false) => {
     setIsLoggedIn(false);
+    setIsGuest(guest);
     setSessionUnverified(false);
     setUsername(null);
+    setTermsAcceptanceRequired(false);
+    setTermsVersion(null);
   }, []);
 
   const applyLoggedIn = useCallback(async (unverified: boolean) => {
     setIsLoggedIn(true);
+    setIsGuest(false);
     setSessionUnverified(unverified);
     setUsername(await AuthService.getCurrentUser());
+    const terms = await AuthService.getTermsStatus();
+    setTermsVersion(terms?.version ?? null);
+    setTermsAcceptanceRequired(Boolean(terms?.requiresAcceptance));
   }, []);
 
   const validateSession = useCallback(async () => {
     if (validatingRef.current) return;
     validatingRef.current = true;
     try {
-      const loggedIn = await AuthService.isLoggedIn();
-      if (!loggedIn) {
-        applyLoggedOut();
+      const session = await getSession();
+      if (!session.isLoggedIn) {
+        applyLoggedOut(session.isGuest);
         return;
       }
 
@@ -58,25 +79,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Explicit invalid session
       await AuthService.logout();
-      applyLoggedOut();
+      applyLoggedOut(false);
     } finally {
       validatingRef.current = false;
     }
   }, [applyLoggedIn, applyLoggedOut]);
 
   const refreshSession = useCallback(async () => {
-    const loggedIn = await AuthService.isLoggedIn();
-    if (!loggedIn) {
-      applyLoggedOut();
+    const session = await getSession();
+    if (!session.isLoggedIn) {
+      applyLoggedOut(session.isGuest);
       return;
     }
+    setAuthPromptReason(null);
     await applyLoggedIn(sessionUnverified);
   }, [applyLoggedIn, applyLoggedOut, sessionUnverified]);
 
   const signOut = useCallback(async () => {
     await AuthService.logout();
-    applyLoggedOut();
+    setAuthPromptReason(null);
+    applyLoggedOut(false);
   }, [applyLoggedOut]);
+
+  const enterGuestMode = useCallback(async () => {
+    await AuthService.enterGuestMode();
+    setAuthPromptReason(null);
+    applyLoggedOut(true);
+  }, [applyLoggedOut]);
+
+  const exitGuestMode = useCallback(async () => {
+    await AuthService.exitGuestMode();
+    setAuthPromptReason(null);
+    applyLoggedOut(false);
+  }, [applyLoggedOut]);
+
+  const requireAuth = useCallback(
+    (reason?: string) => {
+      if (isLoggedIn) return true;
+      setAuthPromptReason(reason ?? '');
+      return false;
+    },
+    [isLoggedIn],
+  );
+
+  const dismissAuthPrompt = useCallback(() => {
+    setAuthPromptReason(null);
+  }, []);
+
+  const acceptTerms = useCallback(async () => {
+    const ok = await AuthService.acceptTerms(termsVersion ?? undefined);
+    if (ok) {
+      setTermsAcceptanceRequired(false);
+    }
+    return ok;
+  }, [termsVersion]);
 
   useEffect(() => {
     let active = true;
@@ -109,12 +165,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       isReady,
       isLoggedIn,
+      isGuest,
       sessionUnverified,
       username,
+      termsAcceptanceRequired,
+      termsVersion,
+      authPromptReason,
       refreshSession,
       signOut,
+      enterGuestMode,
+      exitGuestMode,
+      acceptTerms,
+      requireAuth,
+      dismissAuthPrompt,
     }),
-    [isReady, isLoggedIn, sessionUnverified, username, refreshSession, signOut],
+    [
+      isReady,
+      isLoggedIn,
+      isGuest,
+      sessionUnverified,
+      username,
+      termsAcceptanceRequired,
+      termsVersion,
+      authPromptReason,
+      refreshSession,
+      signOut,
+      enterGuestMode,
+      exitGuestMode,
+      acceptTerms,
+      requireAuth,
+      dismissAuthPrompt,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

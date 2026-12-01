@@ -14,10 +14,10 @@ import {
   ButtonSize,
   FontFamily,
   letterSpacing,
-  Palette,
   Radius,
   type ButtonSizeName,
 } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 export type ButtonVariant = 'primary' | 'outline' | 'success' | 'danger' | 'subtle';
 
@@ -32,37 +32,6 @@ export type ButtonProps = Omit<PressableProps, 'children'> & {
   style?: StyleProp<ViewStyle>;
 };
 
-const variantStyles: Record<
-  ButtonVariant,
-  { backgroundColor: string; borderColor: string; textTone: 'header' | 'inverse' }
-> = {
-  primary: {
-    backgroundColor: Palette.primaryButton,
-    borderColor: Palette.primaryButton,
-    textTone: 'inverse',
-  },
-  outline: {
-    backgroundColor: 'transparent',
-    borderColor: Palette.borderStrong,
-    textTone: 'header',
-  },
-  success: {
-    backgroundColor: Palette.success,
-    borderColor: Palette.success,
-    textTone: 'header',
-  },
-  danger: {
-    backgroundColor: Palette.danger,
-    borderColor: Palette.danger,
-    textTone: 'header',
-  },
-  subtle: {
-    backgroundColor: Palette.scnd,
-    borderColor: Palette.scnd,
-    textTone: 'header',
-  },
-};
-
 export function Button({
   label,
   variant = 'primary',
@@ -75,11 +44,43 @@ export function Button({
   style,
   ...rest
 }: ButtonProps) {
+  const { palette } = useTheme();
   const sizeToken = ButtonSize[size];
+
+  const variantStyles: Record<
+    ButtonVariant,
+    { backgroundColor: string; borderColor: string; textColor: string }
+  > = {
+    primary: {
+      backgroundColor: palette.primaryButton,
+      borderColor: palette.primaryButton,
+      textColor: palette.primaryButtonText,
+    },
+    outline: {
+      backgroundColor: 'transparent',
+      borderColor: palette.borderStrong,
+      textColor: palette.header,
+    },
+    success: {
+      backgroundColor: palette.success,
+      borderColor: palette.success,
+      textColor: palette.onSemanticButton,
+    },
+    danger: {
+      backgroundColor: palette.danger,
+      borderColor: palette.danger,
+      textColor: palette.onSemanticButton,
+    },
+    subtle: {
+      backgroundColor: palette.scnd,
+      borderColor: palette.scnd,
+      textColor: palette.header,
+    },
+  };
+
   const colors = variantStyles[variant];
   const isDisabled = disabled || loading;
-  const iconColor =
-    colors.textTone === 'inverse' ? Palette.primaryButtonText : Palette.header;
+  const iconColor = colors.textColor;
 
   return (
     <Pressable

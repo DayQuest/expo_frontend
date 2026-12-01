@@ -1,15 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { LocalVideoPreview } from '@/components/video/local-preview';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { uploadVideo } from '@/lib/api/video-upload';
+import { useI18n } from '@/lib/i18n';
 import { firstParam } from '@/lib/route-params';
+import { revokeWebFile } from '@/lib/web-file-store';
 
 type PublishParams = {
   uri?: string;
@@ -21,6 +24,8 @@ type PublishParams = {
 };
 
 export default function CameraPublishScreen() {
+  const { palette } = useTheme();
+  const { t } = useI18n();
   const params = useLocalSearchParams<PublishParams>();
   const uri = firstParam(params.uri);
   const fileName = firstParam(params.fileName) || 'quest.mp4';
@@ -44,6 +49,14 @@ export default function CameraPublishScreen() {
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [params.fileSize]);
 
+  useEffect(() => {
+    return () => {
+      if (Platform.OS === 'web' && uri) {
+        revokeWebFile(uri);
+      }
+    };
+  }, [uri]);
+
   const addHashtag = () => {
     const tag = hashtagInput.trim().toLowerCase().replace(/^#/, '');
     if (!tag || hashtags.includes(tag)) return;
@@ -56,15 +69,15 @@ export default function CameraPublishScreen() {
     setSuccess(false);
     let invalid = false;
     if (!title.trim()) {
-      setTitleError('Title is required');
+      setTitleError(t('publish.titleRequired'));
       invalid = true;
     } else setTitleError(null);
     if (!description.trim()) {
-      setDescriptionError('Description is required');
+      setDescriptionError(t('publish.descriptionRequired'));
       invalid = true;
     } else setDescriptionError(null);
     if (!questUuid || questUuid === 'NONE') {
-      setError('Missing quest id — go back and start the quest again.');
+      setError(t('publish.blockedQuestId'));
       invalid = true;
     }
     if (invalid || !uri) return;
@@ -81,13 +94,14 @@ export default function CameraPublishScreen() {
       });
 
       if (result.status === 'completed') {
+        if (Platform.OS === 'web') revokeWebFile(uri);
         setSuccess(true);
         setTimeout(() => {
           // Replace onto quest tab so focus refresh can reload completion state
           router.replace('/(tabs)');
         }, 1200);
       } else {
-        setError(result.errorMessage ?? 'Upload failed');
+        setError(result.errorMessage ?? t('publish.uploadFailed'));
       }
     } finally {
       setLoading(false);
@@ -97,8 +111,8 @@ export default function CameraPublishScreen() {
   if (!uri) {
     return (
       <Screen contentStyle={styles.screen}>
-        <AppText variant="mediumHeader">Missing video</AppText>
-        <Button label="Go back" onPress={() => router.back()} />
+        <AppText variant="mediumHeader">{t('publish.missingVideo')}</AppText>
+        <Button label={t('publish.goBack')} onPress={() => router.back()} />
       </Screen>
     );
   }
@@ -106,7 +120,7 @@ export default function CameraPublishScreen() {
   return (
     <Screen scroll contentStyle={styles.screen}>
       <Button
-        label="Back"
+        label={t('common.back')}
         variant="subtle"
         size="small"
         fullWidth={false}
@@ -114,14 +128,14 @@ export default function CameraPublishScreen() {
         onPress={() => router.back()}
       />
 
-      <View style={styles.preview}>
+      <View style={[styles.preview, { backgroundColor: palette.scnd }]}>
         <LocalVideoPreview uri={uri} />
       </View>
 
       {(questTitle || questDescription) && (
-        <View style={styles.questCard}>
+        <View style={[styles.questCard, { backgroundColor: palette.prim }]}>
           <AppText variant="smallBody" tone="body">
-            Completing
+            {t('publish.completing')}
           </AppText>
           <AppText variant="mediumHeader">{questTitle}</AppText>
           <AppText variant="normalBody" tone="body">
@@ -136,21 +150,21 @@ export default function CameraPublishScreen() {
       )}
 
       {!questUuid || questUuid === 'NONE' ? (
-        <AppText variant="smallBody" style={styles.error}>
-          Quest id missing — publish is blocked. Restart from Start quest.
+        <AppText variant="smallBody" tone="danger">
+          {t('publish.blockedQuestId')}
         </AppText>
       ) : null}
 
       <View style={styles.form}>
         <TextField
-          label="Title"
+          label={t('publish.titleLabel')}
           value={title}
           onChangeText={setTitle}
           error={titleError}
           editable={!loading}
         />
         <TextField
-          label="Description"
+          label={t('publish.descriptionLabel')}
           value={description}
           onChangeText={setDescription}
           error={descriptionError}
@@ -159,15 +173,20 @@ export default function CameraPublishScreen() {
           style={styles.multiline}
         />
         <TextField
-          label="Hashtag"
+          label={t('publish.hashtagLabel')}
           value={hashtagInput}
           onChangeText={setHashtagInput}
           editable={!loading}
           onSubmitEditing={addHashtag}
-          placeholder="adventure"
+          placeholder={t('publish.hashtagPlaceholder')}
         />
         {hashtagInput.trim() ? (
-          <Button label="Add hashtag" variant="outline" size="small" onPress={addHashtag} />
+          <Button
+            label={t('publish.addHashtag')}
+            variant="outline"
+            size="small"
+            onPress={addHashtag}
+          />
         ) : null}
         {hashtags.length > 0 ? (
           <View style={styles.tags}>
@@ -178,7 +197,7 @@ export default function CameraPublishScreen() {
                 variant="subtle"
                 size="small"
                 fullWidth={false}
-                onPress={() => setHashtags((prev) => prev.filter((t) => t !== tag))}
+                onPress={() => setHashtags((prev) => prev.filter((item) => item !== tag))}
               />
             ))}
           </View>
@@ -186,22 +205,22 @@ export default function CameraPublishScreen() {
 
         {loading ? (
           <AppText variant="smallBody" tone="body">
-            Uploading… {Math.round(progress * 100)}%
+            {t('publish.uploading', { percent: Math.round(progress * 100) })}
           </AppText>
         ) : null}
         {error ? (
-          <AppText variant="smallBody" style={styles.error}>
+          <AppText variant="smallBody" tone="danger">
             {error}
           </AppText>
         ) : null}
         {success ? (
-          <AppText variant="smallBody" style={styles.success}>
-            Uploaded — returning home…
+          <AppText variant="smallBody" tone="success">
+            {t('publish.uploaded')}
           </AppText>
         ) : null}
 
         <Button
-          label="Publish"
+          label={t('publish.publishButton')}
           loading={loading}
           disabled={!questUuid || questUuid === 'NONE'}
           onPress={onPublish}
@@ -220,10 +239,8 @@ const styles = StyleSheet.create({
     height: 280,
     borderRadius: Radius.card,
     overflow: 'hidden',
-    backgroundColor: Palette.scnd,
   },
   questCard: {
-    backgroundColor: Palette.prim,
     borderRadius: Radius.card,
     padding: Spacing.three,
     gap: Spacing.one,
@@ -239,11 +256,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
-  },
-  error: {
-    color: '#E57373',
-  },
-  success: {
-    color: '#81C784',
   },
 });
