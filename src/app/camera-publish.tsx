@@ -142,11 +142,6 @@ export default function CameraPublishScreen() {
           <AppText variant="normalBody" tone="body">
             {questDescription}
           </AppText>
-          {__DEV__ && questUuid ? (
-            <AppText variant="smallBody" tone="body">
-              questUuid: {questUuid}
-            </AppText>
-          ) : null}
         </View>
       )}
 
