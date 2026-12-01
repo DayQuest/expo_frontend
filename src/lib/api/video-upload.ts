@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 import { VIDEO_API_URL } from '@/constants/api';
+import { StreakService } from '@/lib/api/streak-service';
 import { AuthService } from '@/lib/auth/auth-service';
 import { tSync } from '@/lib/i18n';
 import { logger } from '@/lib/logger';
@@ -146,6 +147,16 @@ export async function uploadVideo(
           }
         }
         logger.info('upload', 'Video upload succeeded', { status: xhr.status, videoId });
+        // A quest upload is the day's activity: nothing else records it, so without
+        // this call the streak never moves. A failure here must not fail the upload.
+        if (questUuid && questUuid !== 'NONE') {
+          StreakService.recordActivity()
+            .catch((err: unknown) => {
+              logger.warn('upload', 'Recording streak activity failed', { error: String(err) });
+            })
+            .finally(() => resolve({ videoId, status: 'completed' }));
+          return;
+        }
         resolve({ videoId, status: 'completed' });
         return;
       }

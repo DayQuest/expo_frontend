@@ -75,6 +75,12 @@ async function enrichUsernames(items: StreakInfo[]): Promise<StreakInfo[]> {
 }
 
 export const StreakService = {
+  /** Count today toward the caller's streak; the backend ignores repeat calls on the same day. */
+  async recordActivity(): Promise<StreakInfo | null> {
+    const raw = await apiRequest<unknown>(`${STREAK_API_URL}/record`, { method: 'POST' });
+    return parseStreak(raw);
+  },
+
   async getMyStreak(): Promise<StreakInfo | null> {
     const raw = await apiRequest<unknown>(STREAK_API_URL);
     return parseStreak(raw);
