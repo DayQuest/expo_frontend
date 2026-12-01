@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { SocialShareSheet } from '@/components/social/social-share-sheet';
 import { AppText } from '@/components/ui/app-text';
@@ -165,6 +165,13 @@ export function FeedItem({
   );
 }
 
+// On/off state for a toggle button. React Native Web drops accessibilityState.selected
+// on role=button, so the web gets aria-pressed (the ARIA attribute for toggle buttons).
+export function toggleA11y(active: boolean | undefined): object {
+  if (active === undefined) return {};
+  return Platform.OS === 'web' ? { 'aria-pressed': active } : { accessibilityState: { selected: active } };
+}
+
 function ActionButton({
   icon,
   label,
@@ -185,7 +192,7 @@ function ActionButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={a11yLabel ?? label}
-      accessibilityState={active !== undefined ? { selected: active } : undefined}>
+      {...toggleA11y(active)}>
       <MaterialIcons name={icon} size={26} color={active ? '#FFFFFF' : 'rgba(255,255,255,0.88)'} />
       <AppText variant="smallBody" style={styles.overlayText}>
         {label}
