@@ -39,6 +39,8 @@ async function getVideoDetails(videoId: string): Promise<FeedVideo | null> {
 
 async function fetchAlgorithmIds(count = 10): Promise<string[]> {
   const token = await AuthService.getUserToken();
+  // The algorithm service rejects anonymous calls; guests go straight to the public list.
+  if (!token) return [];
   const userId = await AuthService.getUserUUID();
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
   const timeoutId = controller
