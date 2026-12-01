@@ -190,11 +190,13 @@ export function ProfileView({ username }: ProfileViewProps) {
         setUuid(resolved.uuid);
 
         const name = resolved.profile.username ?? username ?? '';
-        const [allBadgesRes, userBadgesRes] = await Promise.all([
+        const [allBadgesRes, userBadgesRes, userVideos] = await Promise.all([
           BadgeService.getAllBadges(),
           resolved.uuid ? BadgeService.getUserBadges(resolved.uuid) : Promise.resolve([]),
+          resolved.uuid ? UserService.fetchUserVideos(resolved.uuid) : Promise.resolve(null),
         ]);
         if (cancelled) return;
+        setOwnVideos(userVideos);
         if (allBadgesRes) setAllBadges(allBadgesRes);
         if (userBadgesRes) setEarnedBadges(userBadgesRes);
 
