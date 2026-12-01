@@ -38,6 +38,10 @@ export function parseFeedVideo(json: Record<string, unknown>): FeedVideo {
   let filePath = '';
   if (typeof json.filePath === 'string' && json.filePath.length > 0) {
     filePath = json.filePath;
+  } else if (typeof json.videoUrl === 'string' && json.videoUrl.length > 0) {
+    // video-service sends no filePath, only a storage URL. Its file name carries the
+    // real extension; guessing <uuid>.mp4 404s every .mov (iPhone) upload on the CDN.
+    filePath = basename(json.videoUrl);
   } else if (typeof json.uuid === 'string' && json.uuid.length > 0) {
     filePath = ensureMp4(json.uuid);
   } else if (typeof json.videoId === 'string' && json.videoId.length > 0) {
