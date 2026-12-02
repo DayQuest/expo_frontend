@@ -4,17 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
-  RefreshControl,
   StyleSheet,
   View,
   type ImageSourcePropType,
 } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import { Button } from '@/components/ui/button';
+import { Avatar } from '@/components/ui/avatar';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
+import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
-import { Radius, Spacing } from '@/constants/theme';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { EmptyState, ErrorState, SkeletonList } from '@/components/ui/state-view';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   getStreakMotivationKey,
@@ -37,6 +41,8 @@ const STREAK_IMAGES: Record<0 | 1 | 2 | 3, ImageSourcePropType> = {
   3: require('@/assets/images/streak/streak3.png'),
 };
 
+type StreakData = { selfUuid: string; streak: StreakInfo | null; board: StreakInfo[] | null };
+
 export default function StreakScreen() {
   const { isGuest, isLoggedIn, username: sessionUsername } = useAuth();
   const { palette } = useTheme();
@@ -50,239 +56,195 @@ export default function StreakScreen() {
   const [selfUuid, setSelfUuid] = useState<string>('');
   const [streak, setStreak] = useState<StreakInfo>({ currentStreak: 0, longestStreak: 0 });
   const [leaderboard, setLeaderboard] = useState<StreakInfo[]>([]);
+  // Which tab the visible leaderboard belongs to; differs from `tab` while switching.
+  const [boardTab, setBoardTab] = useState<LeaderboardTab | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const motivationVariant = useMemo(() => new Date().getDate() % 2, []);
 
-  const load = useCallback(
-    async (activeTab: LeaderboardTab) => {
-      try {
-        const myUuid = !isGuest && isLoggedIn ? ((await AuthService.getUserUUID()) ?? '') : '';
-        setSelfUuid(myUuid);
-
-        const targetUuid = paramUuid || myUuid;
-        const streakPromise = targetUuid
-          ? StreakService.getUserStreak(targetUuid)
-          : !isGuest && isLoggedIn
-            ? StreakService.getMyStreak()
-            : Promise.resolve({ currentStreak: 0, longestStreak: 0 });
-
-        const boardPromise =
-          activeTab === 'current'
-            ? StreakService.getLeaderboard(0, 20)
-            : StreakService.getLongestLeaderboard(0, 20);
-
-        const [streakData, boardData] = await Promise.all([streakPromise, boardPromise]);
-
-        if (streakData) {
-          setStreak(streakData);
-        }
-        if (boardData === null && !streakData) {
-          setError(t('streak.loadError'));
-        } else {
-          setError(null);
-          setLeaderboard(boardData ?? []);
-        }
-      } catch {
-        setError(t('streak.loadError'));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+  const fetchData = useCallback(
+    async (activeTab: LeaderboardTab): Promise<StreakData> => {
+      const myUuid = !isGuest && isLoggedIn ? ((await AuthService.getUserUUID()) ?? '') : '';
+      const targetUuid = paramUuid || myUuid;
+      const streakPromise = targetUuid
+        ? StreakService.getUserStreak(targetUuid)
+        : !isGuest && isLoggedIn
+          ? StreakService.getMyStreak()
+          : Promise.resolve({ currentStreak: 0, longestStreak: 0 });
+      const boardPromise =
+        activeTab === 'current'
+          ? StreakService.getLeaderboard(0, 20)
+          : StreakService.getLongestLeaderboard(0, 20);
+      const [streakData, board] = await Promise.all([streakPromise, boardPromise]);
+      return { selfUuid: myUuid, streak: streakData, board };
     },
-    [isGuest, isLoggedIn, paramUuid, t],
+    [isGuest, isLoggedIn, paramUuid],
   );
+
+  const apply = useCallback((data: StreakData, activeTab: LeaderboardTab) => {
+    setSelfUuid(data.selfUuid);
+    if (data.streak) setStreak(data.streak);
+    if (data.board === null && !data.streak) {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
+    setLeaderboard(data.board ?? []);
+    setBoardTab(activeTab);
+  }, []);
+
+  const reload = async (mode: 'retry' | 'refresh') => {
+    if (mode === 'retry') {
+      setLoading(true);
+      setFailed(false);
+    } else {
+      setRefreshing(true);
+    }
+    try {
+      apply(await fetchData(tab), tab);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const myUuid = !isGuest && isLoggedIn ? ((await AuthService.getUserUUID()) ?? '') : '';
-        if (!active) return;
-        setSelfUuid(myUuid);
-
-        const targetUuid = paramUuid || myUuid;
-        const streakPromise = targetUuid
-          ? StreakService.getUserStreak(targetUuid)
-          : !isGuest && isLoggedIn
-            ? StreakService.getMyStreak()
-            : Promise.resolve({ currentStreak: 0, longestStreak: 0 });
-
-        const boardPromise =
-          tab === 'current'
-            ? StreakService.getLeaderboard(0, 20)
-            : StreakService.getLongestLeaderboard(0, 20);
-
-        const [streakData, boardData] = await Promise.all([streakPromise, boardPromise]);
-        if (!active) return;
-
-        if (streakData) {
-          setStreak(streakData);
-        }
-        if (boardData === null && !streakData) {
-          setError(t('streak.loadError'));
-        } else {
-          setError(null);
-          setLeaderboard(boardData ?? []);
-        }
+        const data = await fetchData(tab);
+        if (active) apply(data, tab);
       } catch {
-        if (active) setError(t('streak.loadError'));
+        if (active) setFailed(true);
       } finally {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+        if (active) setLoading(false);
       }
     })();
     return () => {
       active = false;
     };
-  }, [isGuest, isLoggedIn, paramUuid, t, tab]);
+  }, [apply, fetchData, tab]);
+
+  const refreshControl = useRefreshControl(refreshing, () => reload('refresh'));
 
   const tier = getStreakTier(streak.currentStreak);
   const motivationKey = getStreakMotivationKey(streak.currentStreak, motivationVariant);
   const headerUsername = paramUsername || sessionUsername || '';
+  const switching = boardTab !== null && boardTab !== tab;
+  const shownTab = boardTab ?? tab;
+
+  const header = (
+    <View style={styles.headerBlock}>
+      <ScreenHeader
+        title={headerUsername ? `@${headerUsername}` : t('streak.title')}
+        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
+      />
+
+      <Card style={styles.heroCard}>
+        <Image source={STREAK_IMAGES[tier]} style={styles.heroImage} contentFit="contain" />
+        <AppText variant="mediumHeader" style={styles.centerText}>
+          {t(motivationKey)}
+        </AppText>
+        <View style={styles.statsRow}>
+          <View style={[styles.statBox, { backgroundColor: palette.scnd }]}>
+            <AppText variant="display">{streak.currentStreak}</AppText>
+            <AppText variant="smallBody" tone="body">
+              {t('streak.currentStreak')}
+            </AppText>
+          </View>
+          <View style={[styles.statBox, { backgroundColor: palette.scnd }]}>
+            <AppText variant="display">{streak.longestStreak}</AppText>
+            <AppText variant="smallBody" tone="body">
+              {t('streak.longestStreak')}
+            </AppText>
+          </View>
+        </View>
+      </Card>
+
+      <View style={styles.boardHeader}>
+        <AppText variant="mediumHeader">{t('streak.leaderboardTitle')}</AppText>
+        {switching ? <ActivityIndicator color={palette.body} /> : null}
+      </View>
+
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'current', label: t('streak.tabCurrent') },
+          { key: 'longest', label: t('streak.tabLongest') },
+        ]}
+      />
+    </View>
+  );
+
+  const renderEmpty = () => {
+    if (loading && boardTab === null) return <SkeletonList rows={5} />;
+    if (failed) {
+      return (
+        <ErrorState message={t('streak.loadError')} retrying={loading} onRetry={() => reload('retry')} />
+      );
+    }
+    return <EmptyState compact icon="leaderboard" title={t('streak.emptyLeaderboard')} />;
+  };
 
   return (
     <Screen safeArea contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-
       <FlatList
-        data={leaderboard}
+        data={failed ? [] : leaderboard}
         keyExtractor={(item, index) => item.id || item.userUuid || `rank-${index}`}
         contentContainerStyle={styles.list}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void load(tab);
-            }}
-            tintColor={palette.header}
-            colors={[palette.header]}
-          />
-        }
-        ListHeaderComponent={
-          <View style={styles.headerBlock}>
-            <AppText variant="bigHeader">
-              {headerUsername ? `@${headerUsername}` : t('streak.title')}
-            </AppText>
-
-            <View style={[styles.heroCard, { backgroundColor: palette.prim }]}>
-              <Image source={STREAK_IMAGES[tier]} style={styles.heroImage} contentFit="contain" />
-              <AppText variant="mediumHeader" style={styles.centerText}>
-                {t(motivationKey)}
-              </AppText>
-              <View style={styles.statsRow}>
-                <View style={[styles.statBox, { backgroundColor: palette.scnd }]}>
-                  <AppText variant="largeHeader">{streak.currentStreak}</AppText>
-                  <AppText variant="smallBody" tone="body">
-                    {t('streak.currentStreak')}
-                  </AppText>
-                </View>
-                <View style={[styles.statBox, { backgroundColor: palette.scnd }]}>
-                  <AppText variant="largeHeader">{streak.longestStreak}</AppText>
-                  <AppText variant="smallBody" tone="body">
-                    {t('streak.longestStreak')}
-                  </AppText>
-                </View>
-              </View>
-            </View>
-
-            <AppText variant="mediumHeader">{t('streak.leaderboardTitle')}</AppText>
-
-            <View style={[styles.tabs, { backgroundColor: palette.prim }]}>
-              <Pressable
-                onPress={() => {
-                  if (tab !== 'current') {
-                    setLoading(true);
-                    setTab('current');
-                  }
-                }}
-                style={[styles.tab, tab === 'current' && { backgroundColor: palette.scnd }]}>
-                <AppText variant="smallBody" tone={tab === 'current' ? 'header' : 'body'}>
-                  {t('streak.tabCurrent')}
-                </AppText>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  if (tab !== 'longest') {
-                    setLoading(true);
-                    setTab('longest');
-                  }
-                }}
-                style={[styles.tab, tab === 'longest' && { backgroundColor: palette.scnd }]}>
-                <AppText variant="smallBody" tone={tab === 'longest' ? 'header' : 'body'}>
-                  {t('streak.tabLongest')}
-                </AppText>
-              </Pressable>
-            </View>
-
-            {error ? (
-              <View style={styles.errorBox}>
-                <AppText variant="smallBody" tone="danger">
-                  {error}
-                </AppText>
-                <Button
-                  label={t('common.retry')}
-                  size="small"
-                  fullWidth={false}
-                  onPress={() => void load(tab)}
-                />
-              </View>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={palette.header} />
-            </View>
-          ) : (
-            <AppText variant="normalBody" tone="body" style={styles.empty}>
-              {t('streak.emptyLeaderboard')}
-            </AppText>
-          )
-        }
+        // Keep the old list visible but dimmed while the other tab loads.
+        style={switching ? styles.dimmed : undefined}
+        showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
+        ListHeaderComponent={header}
+        ListEmptyComponent={renderEmpty()}
         renderItem={({ item, index }) => {
           const isMe = Boolean(selfUuid && item.userUuid && item.userUuid === selfUuid);
           const displayName = item.username ?? item.userUuid?.slice(0, 8) ?? t('follows.defaultUser');
-          const value = tab === 'current' ? item.currentStreak : item.longestStreak;
+          const value = shownTab === 'current' ? item.currentStreak : item.longestStreak;
+          const rank = index + 1;
 
           return (
-            <Pressable
-              style={[styles.row, { backgroundColor: palette.prim }]}
-              onPress={() => {
-                if (!item.username) return;
-                router.push(`/user/${encodeURIComponent(item.username)}` as Href);
-              }}>
-              <View style={[styles.rankBadge, { backgroundColor: palette.scnd }]}>
-                <AppText variant="smallBody">#{index + 1}</AppText>
-              </View>
-              <Image
-                source={{ uri: profilePictureUrl(item.username || displayName) }}
-                style={[styles.avatar, { backgroundColor: palette.scnd }]}
-                contentFit="cover"
-              />
-              <View style={styles.rowInfo}>
-                <AppText variant="bigBody">
-                  {item.username ? `@${item.username}` : displayName}
-                  {isMe ? ` · ${t('streak.youBadge')}` : ''}
-                </AppText>
-                <AppText variant="smallBody" tone="body">
-                  {t('streak.bestDays', { count: item.longestStreak })}
-                </AppText>
-              </View>
-              <AppText variant="mediumHeader">{t('streak.daysCount', { count: value })}</AppText>
-            </Pressable>
+            <ListRow
+              title={`${item.username ? `@${item.username}` : displayName}${isMe ? ` · ${t('streak.youBadge')}` : ''}`}
+              subtitle={t('streak.bestDays', { count: item.longestStreak })}
+              style={isMe ? { borderColor: palette.borderStrong } : undefined}
+              chevron={false}
+              onPress={
+                item.username
+                  ? () => router.push(`/user/${encodeURIComponent(item.username!)}` as Href)
+                  : undefined
+              }
+              leading={
+                <View style={styles.leading}>
+                  <View
+                    style={[
+                      styles.rankBadge,
+                      {
+                        backgroundColor: rank <= 3 ? palette.primaryButton : palette.scnd,
+                      },
+                    ]}>
+                    <AppText
+                      variant="smallBody"
+                      style={[
+                        styles.rankText,
+                        { color: rank <= 3 ? palette.primaryButtonText : palette.header },
+                      ]}>
+                      {rank}
+                    </AppText>
+                  </View>
+                  <Avatar size="sm" uri={profilePictureUrl(item.username || displayName)} name={displayName} />
+                </View>
+              }
+              trailing={
+                <AppText variant="mediumHeader">{t('streak.daysCount', { count: value })}</AppText>
+              }
+            />
           );
         }}
       />
@@ -293,19 +255,21 @@ export default function StreakScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    gap: Spacing.three,
     paddingBottom: 0,
   },
   list: {
+    flexGrow: 1,
     paddingBottom: Spacing.six,
     gap: Spacing.two,
+  },
+  dimmed: {
+    opacity: 0.55,
   },
   headerBlock: {
     gap: Spacing.three,
     marginBottom: Spacing.two,
   },
   heroCard: {
-    borderRadius: Radius.card,
     padding: Spacing.four,
     alignItems: 'center',
     gap: Spacing.three,
@@ -329,51 +293,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one,
   },
-  tabs: {
+  boardHeader: {
     flexDirection: 'row',
-    borderRadius: Radius.pill,
-    padding: Spacing.one,
-    gap: Spacing.one,
-  },
-  tab: {
-    flex: 1,
     alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
+    justifyContent: 'space-between',
+    marginTop: Spacing.two,
   },
-  errorBox: {
+  leading: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.two,
-    alignItems: 'flex-start',
-  },
-  center: {
-    paddingVertical: Spacing.five,
-    alignItems: 'center',
-  },
-  empty: {
-    textAlign: 'center',
-    paddingVertical: Spacing.four,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
   },
   rankBadge: {
-    minWidth: 34,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    width: 28,
+    height: 28,
     borderRadius: Radius.pill,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-  },
-  rowInfo: {
-    flex: 1,
-    gap: Spacing.half,
+  rankText: {
+    fontFamily: FontFamily.semiBold,
   },
 });

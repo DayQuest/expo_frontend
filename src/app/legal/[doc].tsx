@@ -1,11 +1,13 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { ErrorState, Skeleton } from '@/components/ui/state-view';
 import {
   getLegalDocUrl,
   getLegalOfflineFallback,
@@ -111,28 +113,27 @@ export default function LegalDocumentScreen() {
 
   return (
     <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="largeHeader">{meta ? t(meta.titleKey) : t('legal.titleFallback')}</AppText>
+      <ScreenHeader title={meta ? t(meta.titleKey) : t('legal.titleFallback')} />
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={palette.header} />
+          <Skeleton width="90%" />
+          <Skeleton width="100%" />
+          <Skeleton width="75%" />
+          <Skeleton width="95%" />
         </View>
       ) : null}
 
       {error ? (
         <View style={styles.center}>
-          <AppText variant="normalBody" tone="body">
-            {error}
-          </AppText>
-          <Button label={t('common.retry')} size="medium" variant="outline" onPress={retry} />
-          <Button label={t('legal.openInBrowser')} size="medium" onPress={openWeb} />
+          <ErrorState compact message={error} onRetry={retry} />
+          <Button
+            label={t('legal.openInBrowser')}
+            icon="open-in-new"
+            variant="subtle"
+            size="medium"
+            onPress={openWeb}
+          />
         </View>
       ) : null}
 
@@ -184,7 +185,7 @@ const styles = StyleSheet.create({
   },
   offlineCard: {
     borderRadius: Radius.card,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: Spacing.three,
     gap: Spacing.two,
   },

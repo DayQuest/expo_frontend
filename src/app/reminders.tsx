@@ -1,12 +1,16 @@
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { ListRow } from '@/components/ui/list-row';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { EmptyState, SkeletonList } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing } from '@/constants/theme';
+import { useToast } from '@/components/ui/toast';
+import { IconButton } from '@/components/ui/touchable';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/lib/i18n';
 import {
@@ -26,7 +30,7 @@ export default function RemindersScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -46,12 +50,11 @@ export default function RemindersScreen() {
   const persist = async (next: ReminderTime[]) => {
     setBusy(true);
     setError(null);
-    setToast(null);
     try {
       setTimes(next);
       const result = await saveReminderTimes(next);
       if (!result.ok) setError(result.message);
-      else setToast(result.message);
+      else toast.success(result.message);
     } finally {
       setBusy(false);
     }
@@ -78,17 +81,7 @@ export default function RemindersScreen() {
 
   return (
     <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="bigHeader">{t('reminders.title')}</AppText>
-      <AppText variant="normalBody" tone="body">
-        {t('reminders.subtitle')}
-      </AppText>
+      <ScreenHeader title={t('reminders.title')} subtitle={t('reminders.subtitle')} />
 
       <View style={styles.addRow}>
         <TextField
@@ -115,38 +108,34 @@ export default function RemindersScreen() {
           {error}
         </AppText>
       ) : null}
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
-        </AppText>
-      ) : null}
 
       {loading ? (
-        <AppText variant="normalBody" tone="body">
-          {t('common.loading')}
-        </AppText>
+        <SkeletonList rows={2} />
       ) : times.length === 0 ? (
-        <AppText variant="normalBody" tone="body">
-          {t('reminders.empty')}
-        </AppText>
+        <EmptyState compact icon="alarm-off" title={t('reminders.empty')} />
       ) : (
         <View style={styles.list}>
-          {times.map((time) => {
-            const label = formatReminderTime(time);
-            return (
-              <View key={label} style={[styles.row, { backgroundColor: palette.prim }]}>
-                <AppText variant="mediumHeader">{label}</AppText>
-                <Button
-                  label={t('common.remove')}
-                  variant="subtle"
-                  size="small"
-                  fullWidth={false}
-                  disabled={busy}
-                  onPress={() => onRemove(time)}
+          {[...times]
+            .sort((a, b) => formatReminderTime(a).localeCompare(formatReminderTime(b)))
+            .map((time) => {
+              const label = formatReminderTime(time);
+              return (
+                <ListRow
+                  key={label}
+                  title={label}
+                  icon="alarm"
+                  trailing={
+                    <IconButton
+                      icon="delete-outline"
+                      accessibilityLabel={`${t('common.remove')} ${label}`}
+                      color={palette.body}
+                      disabled={busy}
+                      onPress={() => onRemove(time)}
+                    />
+                  }
                 />
-              </View>
-            );
-          })}
+              );
+            })}
         </View>
       )}
     </Screen>
@@ -171,12 +160,5 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: Spacing.two,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderRadius: Radius.card,
-    padding: Spacing.three,
   },
 });

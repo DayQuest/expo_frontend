@@ -1,12 +1,16 @@
-import { Image } from 'expo-image';
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
 import { TextField } from '@/components/ui/text-field';
+import { Touchable } from '@/components/ui/touchable';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -219,15 +223,8 @@ export default function EditProfileScreen() {
   if (isGuest || !isLoggedIn) {
     return (
       <Screen scroll contentStyle={styles.screen}>
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={() => router.back()}
-        />
-        <AppText variant="bigHeader">{t('editProfile.title')}</AppText>
-        <View style={[styles.section, { backgroundColor: palette.prim }]}>
+        <ScreenHeader title={t('editProfile.title')} />
+        <Card style={styles.section}>
           <AppText variant="normalBody" tone="body">
             {t('editProfile.guestBody')}
           </AppText>
@@ -237,34 +234,42 @@ export default function EditProfileScreen() {
             variant="outline"
             onPress={() => router.push('/(auth)/register')}
           />
-        </View>
+        </Card>
       </Screen>
     );
   }
 
   return (
     <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="bigHeader">{t('editProfile.title')}</AppText>
+      <ScreenHeader title={t('editProfile.title')} />
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
+      <Card style={styles.section}>
         <AppText variant="mediumHeader">{t('editProfile.avatarSection')}</AppText>
         <View style={styles.avatarRow}>
-          <Image
-            source={{ uri: picked?.uri ?? currentAvatarUrl }}
-            style={[styles.avatar, { backgroundColor: palette.scnd }]}
-            contentFit="cover"
-            recyclingKey={`${displayName}-${picked ? 'preview' : (avatarVersion ?? 0)}`}
-          />
+          <Touchable
+            accessibilityLabel={t('editProfile.choosePhoto')}
+            disabled={avatarBusy}
+            onPress={onChoosePhoto}>
+            <Avatar
+              key={`${displayName}-${picked ? 'preview' : (avatarVersion ?? 0)}`}
+              uri={picked?.uri ?? currentAvatarUrl}
+              name={displayName}
+              size="xl"
+              badge={
+                <View
+                  style={[
+                    styles.cameraBadge,
+                    { backgroundColor: palette.primaryButton, borderColor: palette.prim },
+                  ]}>
+                  <MaterialIcons name="photo-camera" size={14} color={palette.primaryButtonText} />
+                </View>
+              }
+            />
+          </Touchable>
           <View style={styles.avatarActions}>
             <Button
               label={t('editProfile.choosePhoto')}
+              icon="photo-library"
               variant="outline"
               size="medium"
               disabled={avatarBusy}
@@ -286,17 +291,17 @@ export default function EditProfileScreen() {
             {avatarMessage.text}
           </AppText>
         ) : null}
-      </View>
+      </Card>
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
+      <Card style={styles.section}>
         <AppText variant="mediumHeader">{t('editProfile.accountSection')}</AppText>
         <AppText variant="smallBody" tone="body">
           {t('editProfile.usernameLabel')}
         </AppText>
         <AppText variant="bigBody">@{displayName}</AppText>
-      </View>
+      </Card>
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
+      <Card style={styles.section}>
         <AppText variant="mediumHeader">{t('editProfile.emailSection')}</AppText>
         <TextField
           label={t('editProfile.newEmailLabel')}
@@ -328,7 +333,7 @@ export default function EditProfileScreen() {
           loading={emailBusy}
           onPress={onUpdateEmail}
         />
-      </View>
+      </Card>
     </Screen>
   );
 }
@@ -339,19 +344,20 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.six,
   },
   section: {
-    gap: Spacing.two,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
+    gap: Spacing.three,
   },
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
   },
-  avatar: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+  cameraBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: Radius.pill,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarActions: {
     flex: 1,

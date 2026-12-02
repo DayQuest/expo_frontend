@@ -1,11 +1,16 @@
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
-import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { EmptyState, ErrorState, SkeletonList } from '@/components/ui/state-view';
+import { useToast } from '@/components/ui/toast';
+import { FontFamily, IconSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService, type UserSessionInfo } from '@/lib/auth/auth-service';
@@ -18,58 +23,51 @@ function formatSessionDate(raw: string | null | undefined, locale: string): stri
   return parsed.toLocaleString(locale === 'de' ? 'de-DE' : 'en-US');
 }
 
+/** Rough device icon from the user-agent-ish device string. */
+function deviceIcon(info?: string | null): 'smartphone' | 'laptop' | 'devices' {
+  const s = (info ?? '').toLowerCase();
+  if (/iphone|android|mobile|ios/.test(s)) return 'smartphone';
+  if (/mac|windows|linux|chrome|firefox|safari|web/.test(s)) return 'laptop';
+  return 'devices';
+}
+
 export default function SessionsScreen() {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { isLoggedIn } = useAuth();
+  const toast = useToast();
 
   const [sessions, setSessions] = useState<UserSessionInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(isLoggedIn);
+  const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!isLoggedIn) {
-      setSessions([]);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
+    setFailed(false);
     try {
       const result = await AuthService.listSessions();
-      if (result === null) {
-        setError(t('sessions.loadError'));
-      } else {
-        setSessions(result);
-        setError(null);
-      }
+      if (result === null) setFailed(true);
+      else setSessions(result);
     } catch {
-      setError(t('sessions.loadError'));
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [isLoggedIn, t]);
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn) return;
     let active = true;
     (async () => {
-      await Promise.resolve();
-      if (!active) return;
-      setLoading(true);
       try {
         const result = await AuthService.listSessions();
         if (!active) return;
-        if (result === null) {
-          setError(t('sessions.loadError'));
-        } else {
-          setSessions(result);
-          setError(null);
-        }
+        if (result === null) setFailed(true);
+        else setSessions(result);
       } catch {
-        if (active) setError(t('sessions.loadError'));
+        if (active) setFailed(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -77,20 +75,19 @@ export default function SessionsScreen() {
     return () => {
       active = false;
     };
-  }, [isLoggedIn, t]);
+  }, [isLoggedIn]);
 
   const onRevoke = async (session: UserSessionInfo) => {
     if (busyId || revokingAll) return;
     setBusyId(session.id);
-    setToast(null);
     try {
       const ok = await AuthService.revokeSession(session.id);
       if (!ok) {
-        setToast(t('sessions.revokeError'));
+        toast.error(t('sessions.revokeError'));
         return;
       }
       setSessions((prev) => prev.filter((item) => item.id !== session.id));
-      setToast(t('sessions.revokeSuccess'));
+      toast.success(t('sessions.revokeSuccess'));
     } finally {
       setBusyId(null);
     }
@@ -99,15 +96,14 @@ export default function SessionsScreen() {
   const onRevokeAllOthers = async () => {
     if (busyId || revokingAll) return;
     setRevokingAll(true);
-    setToast(null);
     try {
       const result = await AuthService.revokeAllOtherSessions();
       if (!result.ok) {
-        setToast(t('sessions.revokeError'));
+        toast.error(t('sessions.revokeError'));
         return;
       }
       setSessions((prev) => prev.filter((item) => item.current));
-      setToast(t('sessions.revokeAllSuccess', { count: result.revokedCount }));
+      toast.success(t('sessions.revokeAllSuccess', { count: result.revokedCount }));
     } finally {
       setRevokingAll(false);
     }
@@ -116,132 +112,106 @@ export default function SessionsScreen() {
   if (!isLoggedIn) {
     return (
       <Screen safeArea contentStyle={styles.screen}>
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={() => router.back()}
-        />
-        <AppText variant="largeHeader">{t('sessions.title')}</AppText>
-        <AppText variant="normalBody" tone="body">
-          {t('guest.actionRequiredBody')}
-        </AppText>
-        <Button
-          label={t('auth.logIn')}
-          variant="primary"
-          onPress={() => router.push('/(auth)/login')}
-        />
-        <Button
-          label={t('auth.register')}
-          variant="outline"
-          onPress={() => router.push('/(auth)/register')}
-        />
+        <ScreenHeader title={t('sessions.title')} />
+        <Card style={styles.guestCard}>
+          <AppText variant="normalBody" tone="body">
+            {t('guest.actionRequiredBody')}
+          </AppText>
+          <Button label={t('auth.logIn')} onPress={() => router.push('/(auth)/login')} />
+          <Button
+            label={t('auth.register')}
+            variant="outline"
+            onPress={() => router.push('/(auth)/register')}
+          />
+        </Card>
       </Screen>
     );
   }
 
   const hasOtherSessions = sessions.some((item) => !item.current);
+  // Current device first.
+  const ordered = [...sessions].sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)));
+
+  const renderEmpty = () => {
+    if (loading) return <SkeletonList rows={3} />;
+    if (failed) {
+      return <ErrorState message={t('sessions.loadError')} retrying={loading} onRetry={load} />;
+    }
+    return <EmptyState icon="devices" title={t('sessions.empty')} />;
+  };
 
   return (
     <Screen safeArea contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="largeHeader">{t('sessions.title')}</AppText>
-      <AppText variant="smallBody" tone="body">
-        {t('sessions.subtitle')}
-      </AppText>
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
-        </AppText>
-      ) : null}
-
-      {hasOtherSessions ? (
-        <Button
-          label={t('sessions.revokeAllOthers')}
-          variant="danger"
-          size="medium"
-          loading={revokingAll}
-          onPress={() => void onRevokeAllOthers()}
-        />
-      ) : null}
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={palette.header} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AppText variant="normalBody" tone="body">
-            {error}
-          </AppText>
-          <Button label={t('common.retry')} size="medium" onPress={() => void load()} />
-        </View>
-      ) : (
-        <FlatList
-          data={sessions}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <AppText variant="normalBody" tone="body" style={styles.empty}>
-              {t('sessions.empty')}
-            </AppText>
-          }
-          renderItem={({ item }) => (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: palette.prim, borderColor: palette.border },
-              ]}>
-              <View style={styles.cardHeader}>
-                <AppText variant="mediumHeader" numberOfLines={1} style={styles.deviceText}>
-                  {item.deviceInfo?.trim() || t('sessions.unknownDevice')}
-                </AppText>
-                {item.current ? (
-                  <View style={[styles.badge, { backgroundColor: palette.success }]}>
-                    <AppText variant="smallBody" style={[styles.badgeText, { color: palette.successText }]}>
-                      {t('sessions.currentDevice')}
-                    </AppText>
-                  </View>
-                ) : null}
+      <FlatList
+        data={loading || failed ? [] : ordered}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={<ScreenHeader title={t('sessions.title')} subtitle={t('sessions.subtitle')} />}
+        ListHeaderComponentStyle={styles.header}
+        ListEmptyComponent={renderEmpty()}
+        ListFooterComponent={
+          hasOtherSessions && !loading && !failed ? (
+            <Button
+              label={t('sessions.revokeAllOthers')}
+              icon="logout"
+              variant="danger"
+              size="medium"
+              loading={revokingAll}
+              disabled={Boolean(busyId)}
+              onPress={() => void onRevokeAllOthers()}
+              style={styles.revokeAll}
+            />
+          ) : null
+        }
+        renderItem={({ item }) => (
+          <Card
+            padding={Spacing.three}
+            style={item.current ? { borderColor: palette.borderStrong } : undefined}>
+            <View style={styles.cardHeader}>
+              <View style={[styles.deviceIcon, { backgroundColor: palette.scnd }]}>
+                <MaterialIcons name={deviceIcon(item.deviceInfo)} size={IconSize.md} color={palette.header} />
               </View>
+              <AppText variant="bigBody" numberOfLines={2} style={styles.deviceText}>
+                {item.deviceInfo?.trim() || t('sessions.unknownDevice')}
+              </AppText>
+              {item.current ? (
+                <View style={[styles.badge, { backgroundColor: palette.success }]}>
+                  <AppText variant="smallBody" style={[styles.badgeText, { color: palette.successText }]}>
+                    {t('sessions.currentDevice')}
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
 
+            <View style={styles.meta}>
               {item.ipAddress ? (
                 <AppText variant="smallBody" tone="body">
                   {t('sessions.ipLabel', { ip: item.ipAddress })}
                 </AppText>
               ) : null}
               <AppText variant="smallBody" tone="body">
-                {t('sessions.createdAt', {
-                  date: formatSessionDate(item.createdAt, language),
-                })}
+                {t('sessions.createdAt', { date: formatSessionDate(item.createdAt, language) })}
               </AppText>
               <AppText variant="smallBody" tone="body">
-                {t('sessions.lastUsedAt', {
-                  date: formatSessionDate(item.lastUsedAt, language),
-                })}
+                {t('sessions.lastUsedAt', { date: formatSessionDate(item.lastUsedAt, language) })}
               </AppText>
-
-              {!item.current ? (
-                <Button
-                  label={t('sessions.revoke')}
-                  variant="outline"
-                  size="small"
-                  loading={busyId === item.id}
-                  disabled={revokingAll}
-                  onPress={() => void onRevoke(item)}
-                />
-              ) : null}
             </View>
-          )}
-        />
-      )}
+
+            {!item.current ? (
+              <Button
+                label={t('sessions.revoke')}
+                variant="outline"
+                size="small"
+                fullWidth={false}
+                loading={busyId === item.id}
+                disabled={revokingAll}
+                onPress={() => void onRevoke(item)}
+                style={styles.revoke}
+              />
+            ) : null}
+          </Card>
+        )}
+      />
     </Screen>
   );
 }
@@ -249,36 +219,38 @@ export default function SessionsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    gap: Spacing.three,
+    paddingBottom: 0,
   },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+  guestCard: {
     gap: Spacing.three,
+    marginTop: Spacing.three,
+  },
+  header: {
+    marginBottom: Spacing.three,
   },
   list: {
+    flexGrow: 1,
     gap: Spacing.two,
     paddingBottom: Spacing.six,
-  },
-  empty: {
-    textAlign: 'center',
-    paddingVertical: Spacing.five,
-  },
-  card: {
-    padding: Spacing.three,
-    borderRadius: Radius.card,
-    borderWidth: 1,
-    gap: Spacing.one,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.two + Spacing.one,
+  },
+  deviceIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deviceText: {
     flex: 1,
+  },
+  meta: {
+    gap: Spacing.half,
+    paddingLeft: 36 + Spacing.two + Spacing.one,
   },
   badge: {
     paddingHorizontal: Spacing.two,
@@ -287,5 +259,12 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontFamily: FontFamily.semiBold,
+  },
+  revoke: {
+    alignSelf: 'flex-start',
+    marginLeft: 36 + Spacing.two + Spacing.one,
+  },
+  revokeAll: {
+    marginTop: Spacing.three,
   },
 });

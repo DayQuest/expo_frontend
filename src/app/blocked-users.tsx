@@ -1,69 +1,57 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
 import { Screen } from '@/components/ui/screen';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { EmptyState, ErrorState, SkeletonList } from '@/components/ui/state-view';
+import { useToast } from '@/components/ui/toast';
+import { Spacing } from '@/constants/theme';
 import { BlockService, type BlockedUser } from '@/lib/api/block-service';
 import { profilePictureUrl } from '@/lib/api/user-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
 
 export default function BlockedUsersScreen() {
-  const { palette } = useTheme();
   const { t } = useI18n();
   const { isLoggedIn } = useAuth();
+  const toast = useToast();
 
   const [items, setItems] = useState<BlockedUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(isLoggedIn);
+  const [failed, setFailed] = useState(false);
   const [unblocking, setUnblocking] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!isLoggedIn) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
+    setFailed(false);
     try {
       const result = await BlockService.listBlocked(0, 100);
-      if (result === null) {
-        setError(t('blockedUsers.loadError'));
-      } else {
-        setItems(result);
-        setError(null);
-      }
+      if (result === null) setFailed(true);
+      else setItems(result);
     } catch {
-      setError(t('blockedUsers.loadError'));
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [isLoggedIn, t]);
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn) return;
     let active = true;
     (async () => {
-      await Promise.resolve();
-      if (!active) return;
-      setLoading(true);
       try {
         const result = await BlockService.listBlocked(0, 100);
         if (!active) return;
-        if (result === null) {
-          setError(t('blockedUsers.loadError'));
-        } else {
-          setItems(result);
-          setError(null);
-        }
+        if (result === null) setFailed(true);
+        else setItems(result);
       } catch {
-        if (active) setError(t('blockedUsers.loadError'));
+        if (active) setFailed(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -71,7 +59,7 @@ export default function BlockedUsersScreen() {
     return () => {
       active = false;
     };
-  }, [isLoggedIn, t]);
+  }, [isLoggedIn]);
 
   const onUnblock = async (blocked: BlockedUser) => {
     if (unblocking) return;
@@ -79,11 +67,11 @@ export default function BlockedUsersScreen() {
     try {
       const ok = await BlockService.unblock(blocked.blockedUuid);
       if (!ok) {
-        setToast(t('blockedUsers.unblockError'));
+        toast.error(t('blockedUsers.unblockError'));
         return;
       }
       setItems((prev) => prev.filter((item) => item.blockedUuid !== blocked.blockedUuid));
-      setToast(t('blockedUsers.unblockSuccess'));
+      toast.success(t('blockedUsers.unblockSuccess'));
     } finally {
       setUnblocking(null);
     }
@@ -92,83 +80,50 @@ export default function BlockedUsersScreen() {
   if (!isLoggedIn) {
     return (
       <Screen safeArea contentStyle={styles.screen}>
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={() => router.back()}
-        />
-        <AppText variant="largeHeader">{t('blockedUsers.title')}</AppText>
-        <AppText variant="normalBody" tone="body">
-          {t('guest.actionRequiredBody')}
-        </AppText>
-        <Button
-          label={t('auth.logIn')}
-          variant="primary"
-          onPress={() => router.push('/(auth)/login')}
-        />
-        <Button
-          label={t('auth.register')}
-          variant="outline"
-          onPress={() => router.push('/(auth)/register')}
-        />
+        <ScreenHeader title={t('blockedUsers.title')} />
+        <Card style={styles.guestCard}>
+          <AppText variant="normalBody" tone="body">
+            {t('guest.actionRequiredBody')}
+          </AppText>
+          <Button label={t('auth.logIn')} onPress={() => router.push('/(auth)/login')} />
+          <Button
+            label={t('auth.register')}
+            variant="outline"
+            onPress={() => router.push('/(auth)/register')}
+          />
+        </Card>
       </Screen>
     );
   }
 
+  const renderEmpty = () => {
+    if (loading) return <SkeletonList rows={4} />;
+    if (failed) {
+      return <ErrorState message={t('blockedUsers.loadError')} retrying={loading} onRetry={load} />;
+    }
+    return <EmptyState icon="block" title={t('blockedUsers.empty')} />;
+  };
+
   return (
     <Screen safeArea contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="largeHeader">{t('blockedUsers.title')}</AppText>
-      <AppText variant="smallBody" tone="body">
-        {t('blockedUsers.subtitle')}
-      </AppText>
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
-        </AppText>
-      ) : null}
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={palette.header} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AppText variant="normalBody" tone="body">
-            {error}
-          </AppText>
-          <Button label={t('common.retry')} size="medium" onPress={() => void load()} />
-        </View>
-      ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.blockedUuid}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <AppText variant="normalBody" tone="body" style={styles.empty}>
-              {t('blockedUsers.empty')}
-            </AppText>
-          }
-          renderItem={({ item }) => {
-            const name = item.username ?? t('blockedUsers.unknown');
-            return (
-              <View style={[styles.row, { backgroundColor: palette.prim }]}>
-                <Image
-                  source={{ uri: profilePictureUrl(item.username ?? item.blockedUuid) }}
-                  style={[styles.avatar, { backgroundColor: palette.scnd }]}
-                  contentFit="cover"
-                />
-                <AppText variant="normalBody" style={styles.rowName} numberOfLines={1}>
-                  {item.username ? `@${name}` : name}
-                </AppText>
+      <FlatList
+        data={loading || failed ? [] : items}
+        keyExtractor={(item) => item.blockedUuid}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <ScreenHeader title={t('blockedUsers.title')} subtitle={t('blockedUsers.subtitle')} />
+        }
+        ListHeaderComponentStyle={styles.header}
+        ListEmptyComponent={renderEmpty()}
+        renderItem={({ item }) => {
+          const name = item.username ?? t('blockedUsers.unknown');
+          return (
+            <ListRow
+              title={item.username ? `@${name}` : name}
+              leading={
+                <Avatar uri={profilePictureUrl(item.username ?? item.blockedUuid)} name={item.username} />
+              }
+              trailing={
                 <Button
                   label={t('blockedUsers.unblock')}
                   variant="outline"
@@ -177,48 +132,30 @@ export default function BlockedUsersScreen() {
                   loading={unblocking === item.blockedUuid}
                   onPress={() => void onUnblock(item)}
                 />
-              </View>
-            );
-          }}
-        />
-      )}
+              }
+            />
+          );
+        }}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    gap: Spacing.three,
-    paddingBottom: Spacing.five,
-  },
-  center: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingBottom: 0,
+  },
+  guestCard: {
     gap: Spacing.three,
-    padding: Spacing.four,
+    marginTop: Spacing.three,
+  },
+  header: {
+    marginBottom: Spacing.three,
   },
   list: {
+    flexGrow: 1,
     gap: Spacing.two,
-    paddingVertical: Spacing.two,
-  },
-  empty: {
-    textAlign: 'center',
-    padding: Spacing.four,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  rowName: {
-    flex: 1,
+    paddingBottom: Spacing.six,
   },
 });

@@ -3,7 +3,9 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -20,12 +22,10 @@ export default function AccountDeletionScreen() {
 
   return (
     <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => {
+      <ScreenHeader
+        title={t('accountDeletion.title')}
+        subtitle={t('accountDeletion.body')}
+        onBack={() => {
           if (router.canGoBack()) {
             router.back();
           } else {
@@ -34,33 +34,31 @@ export default function AccountDeletionScreen() {
         }}
       />
 
-      <AppText variant="bigHeader">{t('accountDeletion.title')}</AppText>
-      <AppText variant="normalBody" tone="body">
-        {t('accountDeletion.body')}
-      </AppText>
-
-      <View style={[styles.card, { backgroundColor: palette.prim }]}>
+      <Card>
         <AppText variant="mediumHeader">{t('accountDeletion.stepsTitle')}</AppText>
-        <AppText variant="normalBody" tone="body">
-          1. {t('accountDeletion.step1')}
-        </AppText>
-        <AppText variant="normalBody" tone="body">
-          2. {t('accountDeletion.step2')}
-        </AppText>
-        <AppText variant="normalBody" tone="body">
-          3. {t('accountDeletion.step3')}
-        </AppText>
+        {[t('accountDeletion.step1'), t('accountDeletion.step2'), t('accountDeletion.step3')].map(
+          (step, i) => (
+            <View key={i} style={styles.step}>
+              <View style={[styles.stepNum, { backgroundColor: palette.scnd }]}>
+                <AppText variant="smallBody">{i + 1}</AppText>
+              </View>
+              <AppText variant="normalBody" tone="body" style={styles.stepText}>
+                {step}
+              </AppText>
+            </View>
+          ),
+        )}
         <AppText variant="smallBody" tone="body">
           {t('accountDeletion.note')}
         </AppText>
-      </View>
+      </Card>
 
-      <View style={[styles.card, { backgroundColor: palette.prim }]}>
+      <Card>
         <AppText variant="mediumHeader">{t('accountDeletion.contactTitle')}</AppText>
-        <AppText variant="normalBody" tone="body">
+        <AppText variant="normalBody" tone="body" selectable>
           {t('accountDeletion.contact')}
         </AppText>
-      </View>
+      </Card>
 
       <Button
         label={isLoggedIn ? t('accountDeletion.settingsButton') : t('accountDeletion.loginButton')}
@@ -84,9 +82,19 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingBottom: Spacing.five,
   },
-  card: {
-    borderRadius: Radius.sheet,
-    padding: Spacing.four,
+  step: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: Spacing.two,
+  },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: {
+    flex: 1,
   },
 });
