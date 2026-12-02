@@ -3,7 +3,7 @@ import { Tabs } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamily } from '@/constants/theme';
+import { letterSpacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/lib/i18n';
 
@@ -33,10 +33,8 @@ export default function TabsLayout() {
           paddingBottom: Math.max(insets.bottom, 8),
         },
         tabBarLabelStyle: {
-          fontFamily: FontFamily.semiBold,
-          fontSize: 11,
-          lineHeight: 14,
-          letterSpacing: -0.2,
+          ...Typography.tabLabel,
+          letterSpacing: letterSpacing(Typography.tabLabel.fontSize),
         },
         sceneStyle: {
           backgroundColor: palette.base,

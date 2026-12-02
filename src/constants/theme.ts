@@ -2,14 +2,15 @@
  * DayQuest design tokens from the style cheat + Flutter Light/Dark/OLED parity.
  */
 
-import { Platform } from 'react-native';
-
 /** Letter spacing: -2% of font size */
 export function letterSpacing(fontSize: number): number {
   return fontSize * -0.02;
 }
 
 export type ThemeMode = 'light' | 'dark' | 'oled';
+
+/** Storage key for the chosen theme; also read by the pre-paint script in +html.tsx. */
+export const THEME_STORAGE_KEY = 'dq_theme_mode';
 
 export type ThemePalette = {
   base: string;
@@ -28,6 +29,8 @@ export type ThemePalette = {
   onSemanticButton: string;
   overlay: string;
   backdrop: string;
+  /** Page color around the 460px web column on wide screens. */
+  shell: string;
   statusBar: 'light' | 'dark';
   isDark: boolean;
 };
@@ -50,6 +53,7 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     onSemanticButton: '#FFFFFF',
     overlay: 'rgba(255, 255, 255, 0.08)',
     backdrop: 'rgba(0, 0, 0, 0.65)',
+    shell: '#050505',
     statusBar: 'light',
     isDark: true,
   },
@@ -70,6 +74,7 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     onSemanticButton: '#FFFFFF',
     overlay: 'rgba(255, 255, 255, 0.06)',
     backdrop: 'rgba(0, 0, 0, 0.78)',
+    shell: '#000000',
     statusBar: 'light',
     isDark: true,
   },
@@ -90,6 +95,7 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     onSemanticButton: '#FFFFFF',
     overlay: 'rgba(20, 18, 24, 0.06)',
     backdrop: 'rgba(0, 0, 0, 0.45)',
+    shell: '#E5E7EB',
     statusBar: 'dark',
     isDark: false,
   },
@@ -98,27 +104,6 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
 export function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'dark' || value === 'oled';
 }
-
-export const Palette = Palettes.dark;
-
-export const Colors = {
-  light: {
-    text: Palettes.light.header,
-    background: Palettes.light.base,
-    backgroundElement: Palettes.light.prim,
-    backgroundSelected: Palettes.light.scnd,
-    textSecondary: Palettes.light.body,
-  },
-  dark: {
-    text: Palettes.dark.header,
-    background: Palettes.dark.base,
-    backgroundElement: Palettes.dark.prim,
-    backgroundSelected: Palettes.dark.scnd,
-    textSecondary: Palettes.dark.body,
-  },
-} as const;
-
-export type ThemeColor = keyof typeof Colors.light;
 
 export const FontFamily = {
   regular: 'InstrumentSans_400Regular',
@@ -137,6 +122,7 @@ export const Typography = {
   bigBody: { fontSize: 16, lineHeight: 22, fontFamily: FontFamily.medium },
   normalBody: { fontSize: 14, lineHeight: 20, fontFamily: FontFamily.medium },
   smallBody: { fontSize: 12, lineHeight: 16, fontFamily: FontFamily.medium },
+  tabLabel: { fontSize: 11, lineHeight: 14, fontFamily: FontFamily.semiBold },
 } as const;
 
 export type TypographyVariant = keyof typeof Typography;
@@ -175,6 +161,8 @@ export const Radius = {
   sheet: 28,
   field: 16,
   card: 20,
+  /** Checkboxes and other tiny square controls. */
+  small: 6,
 } as const;
 
 export const Spacing = {
@@ -187,26 +175,27 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const Fonts = Platform.select({
-  ios: {
-    sans: FontFamily.regular,
-    serif: 'ui-serif',
-    rounded: FontFamily.regular,
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: FontFamily.regular,
-    serif: 'serif',
-    rounded: FontFamily.regular,
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
-  },
-});
+export const IconSize = {
+  sm: 16,
+  md: 20,
+  lg: 24,
+  xl: 32,
+} as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+/** Minimum touch target (Apple HIG 44pt). */
+export const MinTouch = 44;
+
+/** Extra hit area for small inline controls (text links, chips, icons). */
+export const HitSlop = { top: 10, bottom: 10, left: 10, right: 10 } as const;
+
+/**
+ * Colors drawn over video. Video surfaces stay dark whatever the app theme,
+ * so these are fixed instead of living in ThemePalette.
+ */
+export const VideoOverlay = {
+  background: '#000000',
+  scrim: 'rgba(0, 0, 0, 0.55)',
+  scrimSoft: 'rgba(0, 0, 0, 0.18)',
+  text: '#FFFFFF',
+  textMuted: 'rgba(255, 255, 255, 0.75)',
+} as const;

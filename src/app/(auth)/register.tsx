@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 22,
     height: 22,
-    borderRadius: 6,
+    borderRadius: Radius.small,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

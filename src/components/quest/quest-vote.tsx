@@ -715,8 +715,8 @@ const styles = StyleSheet.create({
   sortTabs: {
     flexDirection: 'row',
     borderRadius: Radius.pill,
-    padding: 4,
-    gap: 4,
+    padding: Spacing.one,
+    gap: Spacing.one,
   },
   sortTab: {
     flex: 1,
@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
   },
   cardTitleWrap: {
     flex: 1,
-    gap: 4,
+    gap: Spacing.one,
   },
   voteRow: {
     flexDirection: 'row',
@@ -809,7 +809,7 @@ const styles = StyleSheet.create({
   commentRow: {
     borderRadius: Radius.field,
     padding: Spacing.three,
-    gap: 4,
+    gap: Spacing.one,
   },
   multiline: {
     minHeight: 90,

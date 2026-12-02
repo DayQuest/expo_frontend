@@ -1045,9 +1045,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 4,
+    gap: Spacing.one,
     paddingHorizontal: Spacing.two,
-    paddingVertical: 4,
+    paddingVertical: Spacing.one,
     borderRadius: Radius.pill,
   },
   badges: {
@@ -1058,7 +1058,7 @@ const styles = StyleSheet.create({
   },
   badgeMorePill: {
     paddingHorizontal: Spacing.two,
-    paddingVertical: 4,
+    paddingVertical: Spacing.one,
     borderRadius: Radius.pill,
   },
   badgeFallback: {
@@ -1073,7 +1073,7 @@ const styles = StyleSheet.create({
   },
   stat: {
     alignItems: 'center',
-    gap: 2,
+    gap: Spacing.half,
   },
   actions: {
     gap: Spacing.two,
@@ -1107,7 +1107,7 @@ const styles = StyleSheet.create({
   },
   selectedBadgeText: {
     flex: 1,
-    gap: 2,
+    gap: Spacing.half,
   },
   badgeScroll: {
     maxHeight: 280,
@@ -1150,7 +1150,7 @@ const styles = StyleSheet.create({
     bottom: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
   },
   tileMetaText: {
     color: '#FFFFFF',

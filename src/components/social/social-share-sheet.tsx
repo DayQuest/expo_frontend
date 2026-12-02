@@ -148,6 +148,6 @@ const styles = StyleSheet.create({
   urlBox: {
     borderRadius: Radius.field,
     padding: Spacing.three,
-    gap: 4,
+    gap: Spacing.one,
   },
 });

@@ -522,8 +522,8 @@ const styles = StyleSheet.create({
   tabs: {
     flexDirection: 'row',
     borderRadius: Radius.pill,
-    padding: 4,
-    gap: 4,
+    padding: Spacing.one,
+    gap: Spacing.one,
   },
   tab: {
     flex: 1,
@@ -559,7 +559,7 @@ const styles = StyleSheet.create({
   },
   rowInfo: {
     flex: 1,
-    gap: 2,
+    gap: Spacing.half,
   },
   requestActions: {
     flexDirection: 'row',

@@ -17,10 +17,9 @@ export function WebDesktopFrame({ children }: { children: React.ReactNode }) {
   }
 
   const isWide = width > DESKTOP_SHELL_MAX_WIDTH;
-  const backdropColor = palette.isDark ? '#050505' : '#E5E7EB';
 
   return (
-    <View style={[styles.outer, { backgroundColor: backdropColor }]}>
+    <View style={[styles.outer, { backgroundColor: palette.shell }]}>
       <View
         style={[
           styles.inner,

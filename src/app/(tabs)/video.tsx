@@ -686,7 +686,7 @@ const styles = StyleSheet.create({
     maxHeight: 260,
   },
   commentRow: {
-    gap: 4,
+    gap: Spacing.one,
     marginBottom: Spacing.three,
   },
   commentHeader: {

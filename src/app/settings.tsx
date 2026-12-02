@@ -1133,8 +1133,8 @@ const styles = StyleSheet.create({
   segmentedRow: {
     flexDirection: 'row',
     borderRadius: Radius.pill,
-    padding: 4,
-    gap: 4,
+    padding: Spacing.one,
+    gap: Spacing.one,
   },
   segmentOption: {
     flex: 1,

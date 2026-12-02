@@ -431,8 +431,8 @@ const styles = StyleSheet.create({
   segments: {
     flexDirection: 'row',
     borderRadius: Radius.pill,
-    padding: 4,
-    gap: 4,
+    padding: Spacing.one,
+    gap: Spacing.one,
   },
   segment: {
     flex: 1,

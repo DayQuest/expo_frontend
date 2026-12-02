@@ -1,6 +1,36 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+import { Palettes, THEME_STORAGE_KEY } from '@/constants/theme';
+
+const THEME_COLORS = Object.fromEntries(
+  Object.entries(Palettes).map(([mode, p]) => [
+    mode,
+    { base: p.base, shell: p.shell, scheme: p.isDark ? 'dark' : 'light' },
+  ]),
+);
+
+/**
+ * Runs before the bundle loads: applies the stored theme's colors so a
+ * light-theme user never sees a dark first paint.
+ */
+const THEME_BOOT_SCRIPT = `
+(function () {
+  var colors = ${JSON.stringify(THEME_COLORS)};
+  var mode = 'dark';
+  try {
+    var stored = window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});
+    if (stored && colors[stored]) mode = stored;
+  } catch (e) {}
+  var c = colors[mode];
+  var root = document.documentElement;
+  root.style.setProperty('--dq-shell', c.shell);
+  root.style.colorScheme = c.scheme;
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', c.base);
+})();
+`;
+
 const REGISTER_SW_SCRIPT = `
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', function () {
@@ -25,7 +55,7 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
         />
-        <meta name="theme-color" content="#0C0C0C" />
+        <meta name="theme-color" content={Palettes.dark.base} />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -49,11 +79,12 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="icon" href="/favicon.ico" />
         <ScrollViewStyleReset />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <style>{`
           html, body, #root {
             height: 100%;
             margin: 0;
-            background-color: #050505;
+            background-color: var(--dq-shell, ${Palettes.dark.shell});
           }
         `}</style>
       </head>

@@ -4,12 +4,13 @@ import { Platform } from 'react-native';
 import {
   isThemeMode,
   Palettes,
+  THEME_STORAGE_KEY,
   type ThemeMode,
   type ThemePalette,
 } from '@/constants/theme';
 import { storage } from '@/lib/storage';
 
-export const THEME_STORAGE_KEY = 'dq_theme_mode';
+export { THEME_STORAGE_KEY };
 
 export async function loadStoredThemeMode(): Promise<ThemeMode | null> {
   const raw = await storage.getItem(THEME_STORAGE_KEY);
@@ -25,7 +26,7 @@ export type ThemeContextValue = {
   setMode: (mode: ThemeMode) => Promise<void>;
   palette: ThemePalette;
   isDark: boolean;
-  // Legacy color aliases for existing components (themed-text / themed-view)
+  // Flat color aliases; prefer `palette` in new code
   text: string;
   background: string;
   backgroundElement: string;

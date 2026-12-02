@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     alignItems: 'center',
-    gap: 2,
+    gap: Spacing.half,
     minWidth: 48,
   },
 });

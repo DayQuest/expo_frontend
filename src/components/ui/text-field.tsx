@@ -10,12 +10,7 @@ import {
 } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import {
-  FontFamily,
-  letterSpacing,
-  Radius,
-  Spacing,
-} from '@/constants/theme';
+import { letterSpacing, Radius, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type TextFieldProps = TextInputProps & {
@@ -120,10 +115,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontFamily: FontFamily.medium,
-    fontSize: 14,
-    lineHeight: 18,
-    letterSpacing: letterSpacing(14),
+    ...Typography.normalBody,
+    letterSpacing: letterSpacing(Typography.normalBody.fontSize),
     paddingVertical: Spacing.three,
   },
   inputWithIcon: {
