@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { ListRow } from '@/components/ui/list-row';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -199,7 +199,6 @@ export default function FollowsScreen() {
     <Screen safeArea contentStyle={styles.screen}>
       <ScreenHeader
         title={`@${username || t('follows.defaultUser')}`}
-        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
       />
       <SegmentedControl
         value={tab}

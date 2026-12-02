@@ -123,6 +123,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     borderRadius: Radius.field,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     paddingLeft: Spacing.three,
     paddingRight: Spacing.one,

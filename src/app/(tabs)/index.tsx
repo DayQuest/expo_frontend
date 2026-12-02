@@ -1,7 +1,17 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { QuestVote } from '@/components/quest/quest-vote';
@@ -10,29 +20,72 @@ import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ListRow } from '@/components/ui/list-row';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Sheet } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/state-view';
-import { TextField } from '@/components/ui/text-field';
+import {
+  EMPTY_REPORT,
+  isReportReady,
+  ReportReasonPicker,
+  reportReasonText,
+  type ReportDraft,
+} from '@/components/ui/report-reason-picker';
 import { useToast } from '@/components/ui/toast';
-import { IconButton } from '@/components/ui/touchable';
-import { IconSize, Radius, Spacing } from '@/constants/theme';
+import { IconButton, Touchable } from '@/components/ui/touchable';
+import { IconSize, MinTouch, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { QuestService, type QuestInfo, type UserInfo } from '@/lib/api/quest-service';
+import { StreakService } from '@/lib/api/streak-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
 import { haptic } from '@/lib/haptics';
-import { useI18n, type TranslationKey } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
+import { greetingKey, msUntilNextQuest, splitHoursMinutes } from '@/lib/quest-time';
 
 type Segment = 'quest' | 'vote';
 
-function getGreetingKey(): TranslationKey {
-  const hour = new Date().getHours();
-  if (hour >= 5 && hour < 15) return 'quest.greetingMorning';
-  if (hour >= 15 && hour < 21) return 'quest.greetingAfternoon';
-  return 'quest.greetingEvening';
+/** Half a card flip: the old quest turns away, the new one turns in. */
+const FLIP_OUT_MS = 220;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Ticks once a minute: the countdown only shows hours and minutes. */
+function useNextQuestCountdown() {
+  const [ms, setMs] = useState(() => msUntilNextQuest());
+  useEffect(() => {
+    const id = setInterval(() => setMs(msUntilNextQuest()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return splitHoursMinutes(ms);
+}
+
+/** Streak pill next to the greeting; taps through to the streak screen. */
+function StreakChip({ count }: { count: number }) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const active = count > 0;
+  return (
+    <Touchable
+      haptic="light"
+      accessibilityRole="link"
+      accessibilityLabel={t('quest.streakA11y', { count })}
+      onPress={() => router.push('/streak')}
+      style={[
+        styles.streakChip,
+        { backgroundColor: palette.scnd, borderColor: palette.border, borderWidth: 1 },
+      ]}>
+      {/* Only the flame carries the accent; grey while the streak is at 0. */}
+      <MaterialIcons
+        name="local-fire-department"
+        size={IconSize.md}
+        color={active ? palette.accent : palette.body}
+      />
+      <AppText variant="bigBody" tone={active ? 'header' : 'body'}>
+        {count}
+      </AppText>
+    </Touchable>
+  );
 }
 
 function YourQuest() {
@@ -51,8 +104,10 @@ function YourQuest() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('');
+  const [reportReason, setReportReason] = useState<ReportDraft>(EMPTY_REPORT);
   const [reportLoading, setReportLoading] = useState(false);
+  const [streak, setStreak] = useState<number | null>(null);
+  const countdown = useNextQuestCountdown();
   // Today's quest video is already up: say so instead of inviting a reroll.
   const questDone = !isGuest && Boolean(questInfo?.completedToday);
 
@@ -66,19 +121,23 @@ function YourQuest() {
           setUserInfo(null);
           setQuestInfo(guestQuest);
           setRemainingRerolls(0);
+          setStreak(null);
           if (!guestQuest) setError(t('quest.loadError'));
           return;
         }
 
         const uuid = (await AuthService.getUserUUID()) ?? '';
-        const [user, quest, rerolls] = await Promise.all([
+        const [user, quest, rerolls, myStreak] = await Promise.all([
           uuid ? QuestService.fetchUserData(uuid) : Promise.resolve(null),
           QuestService.fetchQuest(),
           QuestService.countRemainingRerolls(),
+          // The streak is a nice-to-have here: a failure hides the chip, never the quest.
+          StreakService.getMyStreak().catch(() => null),
         ]);
         setUserInfo(user);
         setQuestInfo(quest);
         setRemainingRerolls(rerolls);
+        setStreak(myStreak ? myStreak.currentStreak : null);
         if (!quest) setError(t('quest.loadError'));
       } catch {
         setError(t('quest.loadError'));
@@ -103,18 +162,51 @@ function YourQuest() {
   };
   const refreshControl = useRefreshControl(refreshing, refresh);
 
+  // Card flip for rerolls (degrees around Y). Reduced motion: no flip, just swap.
+  const reduceMotion = useReducedMotion();
+  const flip = useSharedValue(0);
+  const cardAnimStyle = useAnimatedStyle(() => {
+    const turned = Math.min(1, Math.abs(flip.value) / 90);
+    return {
+      opacity: interpolate(turned, [0, 1], [1, 0.15]),
+      transform: [
+        { perspective: 900 },
+        { rotateY: `${flip.value}deg` },
+        { scale: interpolate(turned, [0, 1], [1, 0.94]) },
+      ],
+    };
+  });
+
   const onReroll = async () => {
     if (!requireAuth(t('guest.reasonReroll'))) return;
     if (rerolling || remainingRerolls <= 0) return;
     setRerolling(true);
+    haptic('light');
+    if (!reduceMotion) {
+      flip.set(withTiming(90, { duration: FLIP_OUT_MS, easing: Easing.in(Easing.cubic) }));
+    }
     try {
-      const ok = await QuestService.rerollQuest();
+      const [ok] = await Promise.all([
+        QuestService.rerollQuest(),
+        reduceMotion ? Promise.resolve() : wait(FLIP_OUT_MS),
+      ]);
       if (ok) {
-        haptic('success');
         await load({ soft: true });
+        haptic('success');
+        if (!reduceMotion) {
+          flip.set(withSequence(
+            withTiming(-90, { duration: 0 }),
+            withSpring(0, { damping: 15, stiffness: 160, mass: 0.8 }),
+          ));
+        }
       } else {
+        haptic('error');
+        flip.set(withSpring(0, { damping: 15, stiffness: 160 }));
         toast.error(t('quest.rerollError'));
       }
+    } catch {
+      flip.set(withSpring(0, { damping: 15, stiffness: 160 }));
+      toast.error(t('quest.rerollError'));
     } finally {
       setRerolling(false);
     }
@@ -123,13 +215,13 @@ function YourQuest() {
   const onReport = async () => {
     if (!requireAuth(t('guest.reasonReportQuest'))) return;
     const questUuid = questInfo?.uuid;
-    if (!questUuid || !reportReason.trim()) return;
+    if (!questUuid || !isReportReady(reportReason)) return;
     setReportLoading(true);
     try {
-      const ok = await QuestService.reportQuest(questUuid, reportReason.trim());
+      const ok = await QuestService.reportQuest(questUuid, reportReasonText(reportReason));
       if (ok) {
         toast.success(t('quest.reportSuccess'));
-        setReportReason('');
+        setReportReason(EMPTY_REPORT);
         setReportOpen(false);
       } else {
         toast.error(t('quest.reportError'));
@@ -156,9 +248,8 @@ function YourQuest() {
     });
   };
 
-  const displayName = isGuest
-    ? t('guest.greetingName')
-    : userInfo?.username ?? sessionUsername ?? null;
+  // Guests get the greeting alone; "Good morning, Guest!" reads like a form letter.
+  const displayName = isGuest ? null : userInfo?.username ?? sessionUsername ?? null;
 
   const renderQuestCard = () => {
     if (loading && !questInfo) {
@@ -200,10 +291,17 @@ function YourQuest() {
     return (
       <Card style={styles.questCard}>
         <View style={styles.cardHeader}>
+          {/* The segment above already says "Your quest"; the eyebrow says how long it lasts. */}
           <View style={styles.cardEyebrow}>
-            <MaterialIcons name="flag" size={IconSize.sm} color={palette.body} />
+            <MaterialIcons
+              name={questDone ? 'check-circle' : 'schedule'}
+              size={IconSize.sm}
+              color={palette.body}
+            />
             <AppText variant="smallBody" tone="body">
-              {t('quest.tabYourQuest')}
+              {questDone
+                ? t('quest.nextQuestIn', countdown)
+                : t('quest.endsIn', countdown)}
             </AppText>
           </View>
           <IconButton
@@ -235,18 +333,26 @@ function YourQuest() {
     <Screen scroll safeArea={false} contentStyle={styles.questScreen} refreshControl={refreshControl}>
       <View style={styles.greetingRow}>
         <View style={styles.greetingText}>
-          <AppText variant="normalBody" tone="body">
-            {t(getGreetingKey())}
-          </AppText>
-          {displayName ? (
+          {isGuest ? (
             <AppText variant="display" numberOfLines={1}>
-              {displayName}!
+              {t(greetingKey())}!
             </AppText>
           ) : (
-            <Skeleton width={180} height={36} />
+            <>
+              <AppText variant="normalBody" tone="body">
+                {t(greetingKey())}
+              </AppText>
+              {displayName ? (
+                <AppText variant="display" numberOfLines={1}>
+                  {displayName}!
+                </AppText>
+              ) : (
+                <Skeleton width={180} height={36} />
+              )}
+            </>
           )}
         </View>
-        <WebRefreshButton refreshing={refreshing} onRefresh={refresh} />
+        {streak !== null ? <StreakChip count={streak} /> : null}
       </View>
 
       {isGuest ? (
@@ -257,7 +363,7 @@ function YourQuest() {
         </Card>
       ) : null}
 
-      {renderQuestCard()}
+      <Animated.View style={cardAnimStyle}>{renderQuestCard()}</Animated.View>
 
       {error && questInfo ? (
         <AppText variant="smallBody" tone="danger">
@@ -273,6 +379,12 @@ function YourQuest() {
           disabled={!questInfo}
           onPress={startQuest}
         />
+        {questDone ? (
+          // The streak counts once per day (streak-service ignores repeats), so say extra posts are a bonus.
+          <AppText variant="smallBody" tone="body" style={styles.centerText}>
+            {t('quest.postAnotherHint')}
+          </AppText>
+        ) : null}
         {remainingRerolls > 0 && !questDone ? (
           <Button
             label={t('quest.rerollLabel', { count: remainingRerolls })}
@@ -312,19 +424,16 @@ function YourQuest() {
         dismissible={!reportLoading}
         title={t('quest.reportTitle')}
         description={t('quest.reportPrompt')}>
-        <TextField
-          label={t('quest.reportReasonLabel')}
+        <ReportReasonPicker
           value={reportReason}
-          onChangeText={setReportReason}
-          editable={!reportLoading}
-          multiline
-          style={styles.reportInput}
+          onChange={setReportReason}
+          disabled={reportLoading}
         />
         <Button
           label={t('quest.submitReport')}
           variant="danger"
           loading={reportLoading}
-          disabled={!reportReason.trim()}
+          disabled={!isReportReady(reportReason)}
           onPress={onReport}
         />
         <Button
@@ -451,8 +560,13 @@ const styles = StyleSheet.create({
   actions: {
     gap: Spacing.two,
   },
-  reportInput: {
-    minHeight: 80,
-    textAlignVertical: 'top',
+  streakChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    minHeight: MinTouch,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
+    marginTop: Spacing.two,
   },
 });

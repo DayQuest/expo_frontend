@@ -13,7 +13,7 @@ import { AppText } from '@/components/ui/app-text';
 import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { ListRow } from '@/components/ui/list-row';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -141,7 +141,6 @@ export default function StreakScreen() {
     <View style={styles.headerBlock}>
       <ScreenHeader
         title={headerUsername ? `@${headerUsername}` : t('streak.title')}
-        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
       />
 
       <Card style={styles.heroCard}>

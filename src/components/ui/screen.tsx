@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -21,6 +21,8 @@ type ScreenProps = {
   refreshControl?: React.ReactElement<RefreshControlProps>;
   /** When false, skip SafeAreaView (parent already handles insets). */
   safeArea?: boolean;
+  /** Which insets to pad. Tab screens pass ['top']: the tab bar already covers the bottom. */
+  edges?: Edge[];
 };
 
 export function Screen({
@@ -30,6 +32,7 @@ export function Screen({
   contentStyle,
   refreshControl,
   safeArea = true,
+  edges,
 }: ScreenProps) {
   const { palette } = useTheme();
 
@@ -57,7 +60,11 @@ export function Screen({
     return <View style={[styles.safe, { backgroundColor: palette.base }, style]}>{framed}</View>;
   }
 
-  return <SafeAreaView style={[styles.safe, { backgroundColor: palette.base }, style]}>{framed}</SafeAreaView>;
+  return (
+    <SafeAreaView edges={edges} style={[styles.safe, { backgroundColor: palette.base }, style]}>
+      {framed}
+    </SafeAreaView>
+  );
 }
 
 const styles = StyleSheet.create({

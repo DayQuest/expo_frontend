@@ -10,7 +10,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ListRow } from '@/components/ui/list-row';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { Sheet } from '@/components/ui/sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
@@ -124,7 +124,7 @@ async function fetchProfileBundle(opts: {
 }
 
 export function ProfileView({ username }: ProfileViewProps) {
-  const { username: sessionUsername, isReady, isLoggedIn, isGuest, signOut, requireAuth } = useAuth();
+  const { username: sessionUsername, isReady, isLoggedIn, isGuest, requireAuth } = useAuth();
   const { palette } = useTheme();
   const { t } = useI18n();
   const toast = useToast();
@@ -165,7 +165,8 @@ export function ProfileView({ username }: ProfileViewProps) {
     [blockStatus.hidden, ownVideos, profile],
   );
   const votes = useMemo(() => {
-    return videos.reduce((sum, v) => sum + (v.upvotes - v.downvotes), 0);
+    // Likes only: dislikes are gone from the UI, so old ones shouldn't shrink the count.
+    return videos.reduce((sum, v) => sum + v.upvotes, 0);
   }, [videos]);
 
   const loadKey = `${isSelf}:${isGuest}:${username ?? ''}`;
@@ -333,11 +334,6 @@ export function ProfileView({ username }: ProfileViewProps) {
     }
   };
 
-  const onLogout = async () => {
-    await signOut();
-    router.replace('/(auth)/welcome');
-  };
-
   const openFollows = (tab: 'followers' | 'following') => {
     if (!uuid) {
       if (isGuest) requireAuth(t('guest.reasonFollow'));
@@ -421,7 +417,6 @@ export function ProfileView({ username }: ProfileViewProps) {
         <View />
       )}
       <View style={styles.topBarRight}>
-        <WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />
         {isSelf && !isGuest ? (
           <IconButton
             icon="settings"
@@ -656,7 +651,10 @@ export function ProfileView({ username }: ProfileViewProps) {
         <Stat label={t('profile.votes')} value={votes} />
       </Card>
       {uuid ? (
-        <Touchable onPress={() => openFollows('following')} style={styles.linkRow}>
+        <Touchable
+          accessibilityLabel={t('profile.viewFollowing')}
+          onPress={() => openFollows('following')}
+          style={styles.linkRow}>
           <AppText variant="smallBody" tone="body">
             {t('profile.viewFollowing')}
           </AppText>
@@ -705,18 +703,6 @@ export function ProfileView({ username }: ProfileViewProps) {
           />
         }
         renderItem={({ item }) => <VideoTile video={item} />}
-        ListFooterComponent={
-          isSelf ? (
-            <Button
-              label={t('profile.logOut')}
-              icon="logout"
-              variant="subtle"
-              size="medium"
-              onPress={onLogout}
-              style={styles.logout}
-            />
-          ) : null
-        }
       />
 
       <Sheet
@@ -1126,7 +1112,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    marginTop: -Spacing.two,
+    gap: Spacing.half,
+    minHeight: MinTouch,
+    marginVertical: -Spacing.two,
   },
   blockNotice: {
     flexDirection: 'row',
@@ -1191,10 +1179,6 @@ const styles = StyleSheet.create({
   },
   tileMetaText: {
     color: VideoOverlay.text,
-  },
-  logout: {
-    marginTop: Spacing.five,
-    marginHorizontal: Spacing.four,
   },
   reportInput: {
     minHeight: 80,

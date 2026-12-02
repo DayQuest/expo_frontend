@@ -45,7 +45,7 @@ describe('i18n translation and locale detection', () => {
   it('translates keys and interpolates parameters in EN and DE', () => {
     expect(translate('en', 'settings.title')).toBe('Settings');
     expect(translate('de', 'settings.title')).toBe('Einstellungen');
-    expect(translate('en', 'quest.rerollLabel', { count: 2 })).toBe('Reroll  2/3');
+    expect(translate('en', 'quest.rerollLabel', { count: 2 })).toBe('Reroll (2 left)');
     expect(translate('de', 'profile.streakDays', { count: 5 })).toBe('Streak 5 Tage');
   });
 

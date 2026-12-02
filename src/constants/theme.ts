@@ -27,6 +27,10 @@ export type ThemePalette = {
   danger: string;
   dangerText: string;
   onSemanticButton: string;
+  /** Warm brand accent for streak, progress and the create button. Use sparingly. */
+  accent: string;
+  /** Text/icon color on top of `accent`. */
+  onAccent: string;
   overlay: string;
   backdrop: string;
   /** Page color around the 460px web column on wide screens. */
@@ -51,6 +55,8 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     danger: '#5C2525',
     dangerText: '#E57373',
     onSemanticButton: '#FFFFFF',
+    accent: '#FF8A3D',
+    onAccent: '#1A0E05',
     overlay: 'rgba(255, 255, 255, 0.08)',
     backdrop: 'rgba(0, 0, 0, 0.65)',
     shell: '#050505',
@@ -72,6 +78,8 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     danger: '#6E1E1E',
     dangerText: '#EF9A9A',
     onSemanticButton: '#FFFFFF',
+    accent: '#FF8A3D',
+    onAccent: '#000000',
     overlay: 'rgba(255, 255, 255, 0.06)',
     backdrop: 'rgba(0, 0, 0, 0.78)',
     shell: '#000000',
@@ -93,6 +101,9 @@ export const Palettes: Record<ThemeMode, ThemePalette> = {
     danger: '#C62828',
     dangerText: '#B71C1C',
     onSemanticButton: '#FFFFFF',
+    // Darker than the dark-mode orange so white text on it passes 4.5:1.
+    accent: '#C2410C',
+    onAccent: '#FFFFFF',
     overlay: 'rgba(20, 18, 24, 0.06)',
     backdrop: 'rgba(0, 0, 0, 0.45)',
     shell: '#E5E7EB',
@@ -156,6 +167,12 @@ export const ButtonSize = {
 
 export type ButtonSizeName = keyof typeof ButtonSize;
 
+/**
+ * Corners: pair every non-pill radius with `borderCurve: 'continuous'` (G2,
+ * curvature-continuous "squircle" corners like iOS). Card, Sheet, ListRow,
+ * TextField and the error box already do. iOS only; Android and web draw
+ * plain G1 arcs and ignore the prop.
+ */
 export const Radius = {
   pill: 999,
   sheet: 28,

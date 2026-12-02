@@ -116,6 +116,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderWidth: 1,
     borderRadius: Radius.field,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.three,

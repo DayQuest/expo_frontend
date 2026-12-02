@@ -112,6 +112,7 @@ const styles = StyleSheet.create({
   },
   panel: {
     maxHeight: '90%',
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     paddingTop: Spacing.two,
     paddingHorizontal: Spacing.four,

@@ -1,3 +1,4 @@
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -6,10 +7,24 @@ import { AppText } from '@/components/ui/app-text';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
-import { Radius, Spacing } from '@/constants/theme';
+import { IconSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-context';
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type TranslationKey } from '@/lib/i18n';
+
+const PITCH: {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  title: TranslationKey;
+  body: TranslationKey;
+}[] = [
+  { icon: 'flag', title: 'auth.pitchQuestTitle', body: 'auth.pitchQuestBody' },
+  { icon: 'videocam', title: 'auth.pitchVideoTitle', body: 'auth.pitchVideoBody' },
+  {
+    icon: 'local-fire-department',
+    title: 'auth.pitchStreakTitle',
+    body: 'auth.pitchStreakBody',
+  },
+];
 
 /**
  * Auth entry matching the style-cheat mockup:
@@ -39,6 +54,20 @@ export default function WelcomeScreen() {
       </View>
       <View style={styles.hero}>
         <AppText variant="bigHeader">{t('auth.welcomeTitle')}</AppText>
+        {/* First-time visitors need the pitch before the buttons: what DayQuest is, in three beats. */}
+        {PITCH.map((item) => (
+          <View key={item.title} style={styles.pitchRow}>
+            <View style={[styles.pitchIcon, { backgroundColor: palette.scnd }]}>
+              <MaterialIcons name={item.icon} size={IconSize.md} color={palette.accent} />
+            </View>
+            <View style={styles.pitchText}>
+              <AppText variant="bigBody">{t(item.title)}</AppText>
+              <AppText variant="normalBody" tone="body">
+                {t(item.body)}
+              </AppText>
+            </View>
+          </View>
+        ))}
       </View>
 
       <View style={[styles.sheet, { backgroundColor: palette.prim }]}>
@@ -88,10 +117,27 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   hero: {
-    paddingBottom: Spacing.five,
+    paddingBottom: Spacing.four,
+    gap: Spacing.three,
+  },
+  pitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  pitchIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pitchText: {
+    flex: 1,
   },
   sheet: {
     borderRadius: Radius.sheet,
+    borderCurve: 'continuous',
     padding: Spacing.four,
     gap: Spacing.three,
   },

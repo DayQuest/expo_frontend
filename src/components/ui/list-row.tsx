@@ -109,6 +109,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
     borderRadius: Radius.field,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
   },
   iconWrap: {

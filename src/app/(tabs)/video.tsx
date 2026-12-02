@@ -19,11 +19,20 @@ import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Sheet } from '@/components/ui/sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/state-view';
+import { ListRow } from '@/components/ui/list-row';
+import {
+  EMPTY_REPORT,
+  isReportReady,
+  ReportReasonPicker,
+  reportReasonText,
+  type ReportDraft,
+} from '@/components/ui/report-reason-picker';
 import { TextField } from '@/components/ui/text-field';
 import { useToast } from '@/components/ui/toast';
-import { Touchable } from '@/components/ui/touchable';
+import { IconButton } from '@/components/ui/touchable';
 import { FeedItem } from '@/components/video/feed-item';
-import { Spacing, VideoOverlay } from '@/constants/theme';
+import { IconSize, Spacing, VideoOverlay } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { BlockService } from '@/lib/api/block-service';
 import { ReportService } from '@/lib/api/report-service';
 import { profilePictureUrl } from '@/lib/api/user-service';
@@ -44,6 +53,7 @@ export default function VideoScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { isGuest, requireAuth } = useAuth();
+  const { palette } = useTheme();
   const { t } = useI18n();
   const toast = useToast();
 
@@ -72,12 +82,13 @@ export default function VideoScreen() {
   const [blockTarget, setBlockTarget] = useState<VideoComment | null>(null);
   const [blockBusy, setBlockBusy] = useState(false);
   const [commentReportTarget, setCommentReportTarget] = useState<VideoComment | null>(null);
-  const [commentReportReason, setCommentReportReason] = useState('');
+  const [commentReportReason, setCommentReportReason] = useState<ReportDraft>(EMPTY_REPORT);
+  const [commentMenuTarget, setCommentMenuTarget] = useState<VideoComment | null>(null);
   const [commentReportBusy, setCommentReportBusy] = useState(false);
   const [myUuid, setMyUuid] = useState('');
 
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('');
+  const [reportReason, setReportReason] = useState<ReportDraft>(EMPTY_REPORT);
   const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
@@ -170,32 +181,21 @@ export default function VideoScreen() {
     setVideos((prev) => prev.map((v) => (v.uuid === uuid ? updater(v) : v)));
   };
 
-  const vote = async (video: FeedVideo, kind: 'like' | 'dislike') => {
+  /** Like-only: the feed has no dislike. Liking an old disliked video clears that dislike locally. */
+  const toggleLike = async (video: FeedVideo) => {
     if (!requireAuth(t('guest.reasonVoteVideo'))) return;
     const { liked, disliked, upvotes, downvotes } = video;
     haptic('light');
 
-    if (kind === 'like') {
-      updateVideo(video.uuid, (v) => ({
-        ...v,
-        liked: !liked,
-        upvotes: liked ? Math.max(0, upvotes - 1) : upvotes + 1,
-        disliked: liked ? disliked : false,
-        downvotes: !liked && disliked ? Math.max(0, downvotes - 1) : downvotes,
-      }));
-    } else {
-      updateVideo(video.uuid, (v) => ({
-        ...v,
-        disliked: !disliked,
-        downvotes: disliked ? Math.max(0, downvotes - 1) : downvotes + 1,
-        liked: disliked ? liked : false,
-        upvotes: !disliked && liked ? Math.max(0, upvotes - 1) : upvotes,
-      }));
-    }
+    updateVideo(video.uuid, (v) => ({
+      ...v,
+      liked: !liked,
+      upvotes: liked ? Math.max(0, upvotes - 1) : upvotes + 1,
+      disliked: liked ? disliked : false,
+      downvotes: !liked && disliked ? Math.max(0, downvotes - 1) : downvotes,
+    }));
 
-    const action =
-      kind === 'like' ? (liked ? 'unlike' : 'like') : disliked ? 'undislike' : 'dislike';
-    const ok = await VideoService.vote(video.uuid, action);
+    const ok = await VideoService.vote(video.uuid, liked ? 'unlike' : 'like');
     if (!ok) {
       updateVideo(video.uuid, (v) => ({ ...v, liked, disliked, upvotes, downvotes }));
       toast.error(t('video.voteError'));
@@ -240,13 +240,13 @@ export default function VideoScreen() {
 
   const submitReport = async () => {
     if (!requireAuth(t('guest.reasonReportVideo'))) return;
-    if (!current || !reportReason.trim()) return;
+    if (!current || !isReportReady(reportReason)) return;
     setReportLoading(true);
     try {
-      const ok = await VideoService.reportVideo(current.uuid, reportReason.trim());
+      const ok = await VideoService.reportVideo(current.uuid, reportReasonText(reportReason));
       if (ok) {
         setReportOpen(false);
-        setReportReason('');
+        setReportReason(EMPTY_REPORT);
         toast.success(t('video.reportSuccess'));
       } else {
         // Keep the sheet open with the typed reason so the user can retry.
@@ -278,13 +278,13 @@ export default function VideoScreen() {
   const submitCommentReport = async () => {
     if (!requireAuth(t('guest.reasonComment'))) return;
     const commentId = commentReportTarget?.id ? String(commentReportTarget.id) : '';
-    if (!commentId || !commentReportReason.trim() || commentReportBusy) return;
+    if (!commentId || !isReportReady(commentReportReason) || commentReportBusy) return;
     setCommentReportBusy(true);
     try {
-      const ok = await ReportService.reportComment(commentId, commentReportReason.trim());
+      const ok = await ReportService.reportComment(commentId, reportReasonText(commentReportReason));
       if (ok) {
         setCommentReportTarget(null);
-        setCommentReportReason('');
+        setCommentReportReason(EMPTY_REPORT);
         toast.success(t('video.commentReported'));
       } else {
         toast.error(t('video.commentReportError'));
@@ -317,8 +317,16 @@ export default function VideoScreen() {
           <AppText variant="normalBody" style={[styles.centerText, styles.overlayMuted]}>
             {t('guest.followingBody')}
           </AppText>
+          {/* Guests usually have no account yet: lead with sign-up, keep log-in one tap away. */}
+          <Button
+            label={t('auth.register')}
+            size="medium"
+            fullWidth={false}
+            onPress={() => router.push('/(auth)/register')}
+          />
           <Button
             label={t('auth.logIn')}
+            variant="subtle"
             size="medium"
             fullWidth={false}
             onPress={() => router.push('/(auth)/login')}
@@ -399,12 +407,11 @@ export default function VideoScreen() {
             height={pageHeight}
             active={index === activeIndex}
             shouldMountPlayer={Math.abs(index - activeIndex) <= 1}
-            onToggleLike={() => vote(item, 'like')}
-            onToggleDislike={() => vote(item, 'dislike')}
+            onToggleLike={() => toggleLike(item)}
             onOpenComments={() => openComments(item)}
             onOpenReport={() => {
               if (!requireAuth(t('guest.reasonReportVideo'))) return;
-              setReportReason('');
+              setReportReason(EMPTY_REPORT);
               setReportOpen(true);
             }}
             onOpenProfile={() => {
@@ -449,7 +456,6 @@ export default function VideoScreen() {
     return comments.map((item, i) => {
       const authorUuid = item.userUuid ? String(item.userUuid) : '';
       const canAct = Boolean(authorUuid) && authorUuid !== myUuid && !isGuest;
-      const canReport = canAct && Boolean(item.id);
       const name = item.username ?? t('common.unknown');
       return (
         <View key={item.id ? String(item.id) : `c-${i}`} style={styles.commentRow}>
@@ -464,25 +470,14 @@ export default function VideoScreen() {
                 @{name}
               </AppText>
               {canAct ? (
-                <View style={styles.commentActions}>
-                  {canReport ? (
-                    <Touchable
-                      onPress={() => {
-                        setCommentReportTarget(item);
-                        setCommentReportReason('');
-                      }}
-                      style={styles.commentAction}>
-                      <AppText variant="smallBody" tone="body">
-                        {t('video.reportComment')}
-                      </AppText>
-                    </Touchable>
-                  ) : null}
-                  <Touchable onPress={() => setBlockTarget(item)} style={styles.commentAction}>
-                    <AppText variant="smallBody" tone="danger">
-                      {t('video.blockCommentAuthor')}
-                    </AppText>
-                  </Touchable>
-                </View>
+                <IconButton
+                  icon="more-horiz"
+                  size={IconSize.md}
+                  color={palette.body}
+                  accessibilityLabel={t('video.commentMenuLabel', { username: name })}
+                  onPress={() => setCommentMenuTarget(item)}
+                  style={styles.commentMenuBtn}
+                />
               ) : null}
             </View>
             <AppText variant="normalBody" tone="body">
@@ -551,6 +546,42 @@ export default function VideoScreen() {
       </Sheet>
 
       <Sheet
+        visible={Boolean(commentMenuTarget)}
+        onClose={() => setCommentMenuTarget(null)}
+        title={`@${commentMenuTarget?.username ?? t('common.unknown')}`}>
+        {commentMenuTarget?.id ? (
+          <ListRow
+            title={t('video.reportComment')}
+            icon="flag"
+            chevron={false}
+            onPress={() => {
+              const target = commentMenuTarget;
+              setCommentMenuTarget(null);
+              setCommentReportReason(EMPTY_REPORT);
+              setCommentReportTarget(target);
+            }}
+          />
+        ) : null}
+        <ListRow
+          title={t('video.blockCommentAuthor')}
+          icon="block"
+          destructive
+          chevron={false}
+          onPress={() => {
+            const target = commentMenuTarget;
+            setCommentMenuTarget(null);
+            setBlockTarget(target);
+          }}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          onPress={() => setCommentMenuTarget(null)}
+        />
+      </Sheet>
+
+      <Sheet
         visible={Boolean(blockTarget)}
         onClose={() => !blockBusy && setBlockTarget(null)}
         dismissible={!blockBusy}
@@ -581,19 +612,16 @@ export default function VideoScreen() {
         title={t('video.commentReportTitle', {
           username: commentReportTarget?.username ?? t('common.unknown'),
         })}>
-        <TextField
-          label={t('video.commentReportReasonLabel')}
+        <ReportReasonPicker
           value={commentReportReason}
-          onChangeText={setCommentReportReason}
-          editable={!commentReportBusy}
-          multiline
-          style={styles.reportInput}
+          onChange={setCommentReportReason}
+          disabled={commentReportBusy}
         />
         <Button
           label={t('video.submitCommentReport')}
           variant="danger"
           loading={commentReportBusy}
-          disabled={!commentReportReason.trim()}
+          disabled={!isReportReady(commentReportReason)}
           onPress={submitCommentReport}
         />
         <Button
@@ -609,20 +637,18 @@ export default function VideoScreen() {
         visible={reportOpen}
         onClose={() => !reportLoading && setReportOpen(false)}
         dismissible={!reportLoading}
-        title={t('video.reportTitle')}>
-        <TextField
-          label={t('video.reportReasonLabel')}
+        title={t('video.reportTitle')}
+        description={t('report.prompt')}>
+        <ReportReasonPicker
           value={reportReason}
-          onChangeText={setReportReason}
-          editable={!reportLoading}
-          multiline
-          style={styles.reportInput}
+          onChange={setReportReason}
+          disabled={reportLoading}
         />
         <Button
           label={t('video.submitReport')}
           variant="danger"
           loading={reportLoading}
-          disabled={!reportReason.trim()}
+          disabled={!isReportReady(reportReason)}
           onPress={submitReport}
         />
         <Button
@@ -694,14 +720,9 @@ const styles = StyleSheet.create({
   commentAuthor: {
     flexShrink: 1,
   },
-  commentActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  commentAction: {
-    minHeight: 32,
-    justifyContent: 'center',
+  commentMenuBtn: {
+    marginVertical: -Spacing.two,
+    marginRight: -Spacing.two,
   },
   composer: {
     flexDirection: 'row',
@@ -710,9 +731,5 @@ const styles = StyleSheet.create({
   },
   composerField: {
     flex: 1,
-  },
-  reportInput: {
-    minHeight: 80,
-    textAlignVertical: 'top',
   },
 });

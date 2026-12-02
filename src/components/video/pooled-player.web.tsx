@@ -97,8 +97,9 @@ export function PooledPlayer({
         style={styles.muteButton}>
         <MaterialIcons
           name={muted ? 'volume-off' : 'volume-up'}
-          size={18}
+          size={22}
           color={VideoOverlay.text}
+          style={styles.iconShadow}
         />
       </Pressable>
     </View>
@@ -119,14 +120,19 @@ const styles = StyleSheet.create({
   },
   muteButton: {
     position: 'absolute',
-    top: 72,
-    right: 16,
+    // Same row as the feed tabs, so it reads as part of the top bar instead of a floating blob.
+    top: 6,
+    right: 8,
     zIndex: 15,
     width: MinTouch,
     height: MinTouch,
     borderRadius: Radius.pill,
-    backgroundColor: VideoOverlay.scrim,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconShadow: {
+    textShadowColor: 'rgba(0, 0, 0, 0.45)',
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 1 },
   },
 });

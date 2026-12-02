@@ -60,6 +60,14 @@
       ],
       "expo-video",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "DayQuest needs camera access to record your quest video.",
+          "microphonePermission": "DayQuest needs microphone access to record audio with your quest video.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "DayQuest needs photo library access to pick a quest video.",

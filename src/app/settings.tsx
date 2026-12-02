@@ -27,7 +27,7 @@ import { logger } from '@/lib/logger';
 import { NotificationPrefs } from '@/lib/notifications/prefs';
 import { syncQuestReminders } from '@/lib/notifications/quest-reminders';
 
-type SheetKind = 'password' | 'delete' | '2fa-enable' | '2fa-disable' | '2fa-regen' | 'bug-report' | null;
+type SheetKind = 'password' | 'logout' | 'delete' | '2fa-enable' | '2fa-disable' | '2fa-regen' | 'bug-report' | null;
 
 export default function SettingsScreen() {
   const { signOut, isGuest, isLoggedIn, requireAuth } = useAuth();
@@ -190,6 +190,17 @@ export default function SettingsScreen() {
         return;
       }
       await signOut();
+      router.replace('/(auth)/welcome');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onLogout = async () => {
+    setLoading(true);
+    try {
+      await signOut();
+      setSheet(null);
       router.replace('/(auth)/welcome');
     } finally {
       setLoading(false);
@@ -483,6 +494,24 @@ export default function SettingsScreen() {
                 autoComplete="new-password"
               />
               <Button label={t('common.save')} loading={loading} onPress={onChangePassword} />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      case 'logout':
+        return {
+          title: t('settings.logOutTitle'),
+          description: t('settings.logOutPrompt'),
+          body: (
+            <>
+              <Button
+                label={t('profile.logOut')}
+                icon="logout"
+                variant="danger"
+                loading={loading}
+                onPress={onLogout}
+              />
               {cancelButton}
             </>
           ),
@@ -962,6 +991,12 @@ export default function SettingsScreen() {
 
       {signedIn ? (
         <Section>
+          <ListRow
+            title={t('profile.logOut')}
+            icon="logout"
+            chevron={false}
+            onPress={() => openSheet('logout')}
+          />
           <ListRow
             title={t('settings.deleteAccount')}
             icon="delete-forever"

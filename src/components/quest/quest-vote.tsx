@@ -5,8 +5,15 @@ import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import {
+  EMPTY_REPORT,
+  isReportReady,
+  ReportReasonPicker,
+  reportReasonText,
+  type ReportDraft,
+} from '@/components/ui/report-reason-picker';
 import { Sheet } from '@/components/ui/sheet';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
@@ -161,7 +168,7 @@ export function QuestVote() {
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('');
+  const [reportReason, setReportReason] = useState<ReportDraft>(EMPTY_REPORT);
   const [reportBusy, setReportBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -334,7 +341,7 @@ export function QuestVote() {
     setDetailQuest(quest);
     setCommentText('');
     setReportOpen(false);
-    setReportReason('');
+    setReportReason(EMPTY_REPORT);
     setConfirmDelete(false);
     setComments([]);
     setCommentsFailed(false);
@@ -369,13 +376,13 @@ export function QuestVote() {
 
   const onReportQuest = async () => {
     if (!requireAuth(t('guest.reasonReportQuest'))) return;
-    if (!detailQuest?.uuid || !reportReason.trim() || reportBusy) return;
+    if (!detailQuest?.uuid || !isReportReady(reportReason) || reportBusy) return;
     setReportBusy(true);
     try {
-      const ok = await QuestService.reportQuest(detailQuest.uuid, reportReason.trim());
+      const ok = await QuestService.reportQuest(detailQuest.uuid, reportReasonText(reportReason));
       if (ok) {
         setReportOpen(false);
-        setReportReason('');
+        setReportReason(EMPTY_REPORT);
         toast.success(t('quest.reportSuccess'));
       } else {
         toast.error(t('quest.reportError'));
@@ -490,7 +497,6 @@ export function QuestVote() {
             { key: 'likes', label: t('questVote.sortLikes') },
           ]}
         />
-        <WebRefreshButton refreshing={refreshing} onRefresh={onRefresh} />
       </View>
 
       <FlatList
@@ -673,19 +679,17 @@ export function QuestVote() {
 
             {reportOpen ? (
               <Card padding={Spacing.three} style={{ backgroundColor: palette.scnd }}>
-                <TextField
-                  label={t('quest.reportReasonLabel')}
+                <ReportReasonPicker
                   value={reportReason}
-                  onChangeText={setReportReason}
-                  editable={!reportBusy}
-                  multiline
+                  onChange={setReportReason}
+                  disabled={reportBusy}
                 />
                 <Button
                   label={t('quest.submitReport')}
                   variant="danger"
                   size="small"
                   loading={reportBusy}
-                  disabled={!reportReason.trim()}
+                  disabled={!isReportReady(reportReason)}
                   onPress={onReportQuest}
                 />
               </Card>

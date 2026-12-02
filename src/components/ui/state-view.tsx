@@ -117,7 +117,11 @@ export function Skeleton({
     <Animated.View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[{ width, height, borderRadius: radius, backgroundColor: palette.scnd }, animated, style]}
+      style={[
+        { width, height, borderRadius: radius, borderCurve: 'continuous', backgroundColor: palette.scnd },
+        animated,
+        style,
+      ]}
     />
   );
 }
@@ -178,6 +182,7 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     padding: Spacing.three,
     borderRadius: Radius.field,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
   },
   skeletonText: {

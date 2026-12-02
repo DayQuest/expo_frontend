@@ -39,6 +39,7 @@ export function Card({ onPress, padding = Spacing.four, style, children, ...rest
 const styles = StyleSheet.create({
   card: {
     borderRadius: Radius.card,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     gap: Spacing.two,
   },
