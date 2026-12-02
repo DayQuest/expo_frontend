@@ -1,12 +1,18 @@
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Platform, Share, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Sheet } from '@/components/ui/sheet';
 import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing, type ThemeMode } from '@/constants/theme';
+import { useToast } from '@/components/ui/toast';
+import { FontFamily, Radius, Spacing, type ThemeMode } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ReportService, type BugReportReason } from '@/lib/api/report-service';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -21,14 +27,16 @@ import { logger } from '@/lib/logger';
 import { NotificationPrefs } from '@/lib/notifications/prefs';
 import { syncQuestReminders } from '@/lib/notifications/quest-reminders';
 
-type Sheet = 'password' | 'delete' | '2fa-enable' | '2fa-disable' | '2fa-regen' | 'bug-report' | null;
+type SheetKind = 'password' | 'delete' | '2fa-enable' | '2fa-disable' | '2fa-regen' | 'bug-report' | null;
 
 export default function SettingsScreen() {
   const { signOut, isGuest, isLoggedIn, requireAuth } = useAuth();
   const { mode, setMode, palette } = useTheme();
   const { language, setLanguage, t } = useI18n();
+  const toast = useToast();
+  const signedIn = isLoggedIn && !isGuest;
 
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sheet, setSheet] = useState<SheetKind>(null);
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -41,7 +49,6 @@ export default function SettingsScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDeleteStep, setConfirmDeleteStep] = useState(false);
   const [exportingData, setExportingData] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [twoFactorStatus, setTwoFactorStatus] = useState<TwoFactorStatus | null>(null);
@@ -99,7 +106,7 @@ export default function SettingsScreen() {
 
   const applyReminderSync = async () => {
     const result = await syncQuestReminders();
-    if (!result.ok) setToast(result.message);
+    if (!result.ok) toast.error(result.message);
   };
 
   const resetSheetFields = () => {
@@ -122,6 +129,11 @@ export default function SettingsScreen() {
     setBugDescription('');
     setBugIncludeDiagnostics(true);
     setBugError(null);
+  };
+
+  const openSheet = (kind: Exclude<SheetKind, null>) => {
+    resetSheetFields();
+    setSheet(kind);
   };
 
   const closeSheet = () => {
@@ -158,7 +170,7 @@ export default function SettingsScreen() {
       }
       setSheet(null);
       resetSheetFields();
-      setToast(t('settings.passwordUpdated'));
+      toast.success(t('settings.passwordUpdated'));
     } finally {
       setLoading(false);
     }
@@ -224,7 +236,7 @@ export default function SettingsScreen() {
         return;
       }
       setRecoveryCodes(result.data.recoveryCodes ?? []);
-      setToast(t('twoFactor.enableSuccess'));
+      toast.success(t('twoFactor.enableSuccess'));
       await refreshTwoFactorStatus();
     } finally {
       setLoading(false);
@@ -265,7 +277,7 @@ export default function SettingsScreen() {
       }
       setSheet(null);
       resetSheetFields();
-      setToast(t('twoFactor.disableSuccess'));
+      toast.success(t('twoFactor.disableSuccess'));
       await refreshTwoFactorStatus();
     } finally {
       setLoading(false);
@@ -289,7 +301,7 @@ export default function SettingsScreen() {
         return;
       }
       setRecoveryCodes(result.recoveryCodes);
-      setToast(t('twoFactor.regenerateSuccess'));
+      toast.success(t('twoFactor.regenerateSuccess'));
       await refreshTwoFactorStatus();
     } finally {
       setLoading(false);
@@ -304,7 +316,8 @@ export default function SettingsScreen() {
       isLoggedIn,
     });
     const ok = await copyToClipboard(diagnostics);
-    setToast(ok ? t('diagnostics.copied') : t('diagnostics.copyFailed'));
+    if (ok) toast.success(t('diagnostics.copied'));
+    else toast.error(t('diagnostics.copyFailed'));
   };
 
   const onExportData = async () => {
@@ -313,7 +326,7 @@ export default function SettingsScreen() {
     try {
       const result = await AuthService.exportUserData();
       if (!result.ok || !result.json) {
-        setToast(result.error || t('settings.exportDataError'));
+        toast.error(result.error || t('settings.exportDataError'));
         return;
       }
 
@@ -332,19 +345,19 @@ export default function SettingsScreen() {
         anchor.click();
         anchor.remove();
         URL.revokeObjectURL(url);
-        setToast(t('settings.exportDataSuccess'));
+        toast.success(t('settings.exportDataSuccess'));
         return;
       }
 
       const copied = await copyToClipboard(result.json);
       if (copied) {
-        setToast(t('settings.exportDataCopied'));
+        toast.success(t('settings.exportDataCopied'));
         return;
       }
       await Share.share({ message: result.json });
-      setToast(t('settings.exportDataSuccess'));
+      toast.success(t('settings.exportDataSuccess'));
     } catch {
-      setToast(t('settings.exportDataError'));
+      toast.error(t('settings.exportDataError'));
     } finally {
       setExportingData(false);
     }
@@ -373,7 +386,7 @@ export default function SettingsScreen() {
       }
       setSheet(null);
       resetSheetFields();
-      setToast(t('bugReport.submitSuccess'));
+      toast.success(t('bugReport.submitSuccess'));
     } finally {
       setLoading(false);
     }
@@ -382,88 +395,411 @@ export default function SettingsScreen() {
   const twoFactorMethodLabel =
     twoFactorStatus?.method === 'EMAIL' ? t('twoFactor.methodEmail') : t('twoFactor.methodTotp');
 
-  return (
-    <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-
-      <AppText variant="bigHeader">{t('settings.title')}</AppText>
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
+  const feedback = (
+    <>
+      {twoFactorError ? (
+        <AppText variant="smallBody" tone="danger">
+          {twoFactorError}
         </AppText>
       ) : null}
+      {twoFactorInfo ? (
+        <AppText variant="smallBody" tone="success">
+          {twoFactorInfo}
+        </AppText>
+      ) : null}
+    </>
+  );
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
-        <AppText variant="mediumHeader">{t('settings.appearanceSection')}</AppText>
-        <View style={[styles.segmentedRow, { backgroundColor: palette.scnd }]}>
-          {(
-            [
-              { key: 'light', label: t('theme.light') },
-              { key: 'dark', label: t('theme.dark') },
-              { key: 'oled', label: t('theme.oled') },
-            ] as const satisfies readonly { key: ThemeMode; label: string }[]
-          ).map((item) => {
-            const active = mode === item.key;
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => void setMode(item.key)}
-                style={[
-                  styles.segmentOption,
-                  active && { backgroundColor: palette.prim },
-                ]}>
-                <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
-                  {item.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
+  const recoveryCodesView = recoveryCodes ? (
+    <>
+      <View style={[styles.codeBox, { backgroundColor: palette.scnd, borderColor: palette.border }]}>
+        {recoveryCodes.map((rc) => (
+          <AppText key={rc} variant="bigBody" style={styles.mono} selectable>
+            {rc}
+          </AppText>
+        ))}
       </View>
+      <Button
+        label={t('twoFactor.copyAllCodes')}
+        icon="content-copy"
+        variant="outline"
+        size="medium"
+        onPress={async () => {
+          if (await copyToClipboard(recoveryCodes.join('\n'))) {
+            setTwoFactorInfo(t('twoFactor.codesCopied'));
+          }
+        }}
+      />
+      {feedback}
+      <Button label={t('common.done')} onPress={closeSheet} />
+    </>
+  ) : null;
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
-        <AppText variant="mediumHeader">{t('settings.languageSection')}</AppText>
-        <View style={[styles.segmentedRow, { backgroundColor: palette.scnd }]}>
-          {(
-            [
-              { key: 'de', label: t('language.de') },
-              { key: 'en', label: t('language.en') },
-            ] as const satisfies readonly { key: SupportedLanguage; label: string }[]
-          ).map((item) => {
-            const active = language === item.key;
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => void setLanguage(item.key)}
-                style={[
-                  styles.segmentOption,
-                  active && { backgroundColor: palette.prim },
-                ]}>
-                <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
-                  {item.label}
+  const cancelButton = (
+    <Button
+      label={t('common.cancel')}
+      variant="subtle"
+      size="medium"
+      disabled={loading}
+      onPress={closeSheet}
+    />
+  );
+
+  /** Title/description and body for whichever sheet is open. */
+  const sheetContent = (): { title?: string; description?: string; body: React.ReactNode } => {
+    switch (sheet) {
+      case 'password':
+        return {
+          title: t('settings.changePasswordTitle'),
+          body: (
+            <>
+              <TextField
+                label={t('settings.currentPasswordLabel')}
+                secureTextEntry
+                value={oldPassword}
+                onChangeText={setOldPassword}
+                error={oldError}
+                editable={!loading}
+                autoComplete="current-password"
+              />
+              <TextField
+                label={t('settings.newPasswordLabel')}
+                secureTextEntry
+                value={newPassword}
+                onChangeText={setNewPassword}
+                error={newError}
+                editable={!loading}
+                valid={newPassword.length >= 6}
+                autoComplete="new-password"
+              />
+              <TextField
+                label={t('settings.confirmNewPasswordLabel')}
+                secureTextEntry
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                error={confirmError}
+                editable={!loading}
+                valid={confirmPassword.length > 0 && confirmPassword === newPassword}
+                autoComplete="new-password"
+              />
+              <Button label={t('common.save')} loading={loading} onPress={onChangePassword} />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      case 'delete':
+        return {
+          title: t('settings.deleteTitle'),
+          description: confirmDeleteStep
+            ? t('settings.deletePromptConfirm')
+            : t('settings.deletePromptPassword'),
+          body: (
+            <>
+              {!confirmDeleteStep ? (
+                <TextField
+                  label={t('auth.password')}
+                  secureTextEntry
+                  value={deletePassword}
+                  onChangeText={setDeletePassword}
+                  error={deleteError}
+                  editable={!loading}
+                />
+              ) : deleteError ? (
+                <AppText variant="smallBody" tone="danger">
+                  {deleteError}
                 </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+              ) : null}
+              {confirmDeleteStep ? (
+                <>
+                  <Button
+                    label={t('settings.yesDeletePermanently')}
+                    variant="danger"
+                    loading={loading}
+                    onPress={onDeleteAccount}
+                  />
+                  <Button
+                    label={t('settings.goBack')}
+                    variant="outline"
+                    size="medium"
+                    disabled={loading}
+                    onPress={() => setConfirmDeleteStep(false)}
+                  />
+                </>
+              ) : (
+                <Button
+                  label={t('settings.deleteForever')}
+                  variant="danger"
+                  loading={loading}
+                  onPress={confirmDelete}
+                />
+              )}
+              {cancelButton}
+            </>
+          ),
+        };
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
-        <AppText variant="mediumHeader">{t('settings.accountSection')}</AppText>
-        {isGuest || !isLoggedIn ? (
-          <>
+      case '2fa-enable':
+        if (recoveryCodes) {
+          return {
+            title: t('twoFactor.recoveryTitle'),
+            description: t('twoFactor.recoveryWarning'),
+            body: recoveryCodesView,
+          };
+        }
+        if (!twoFactorSetup) {
+          return {
+            title: t('twoFactor.sectionTitle'),
+            description: t('twoFactor.chooseMethod'),
+            body: (
+              <>
+                {feedback}
+                <ListRow
+                  title={t('twoFactor.methodTotpOption')}
+                  icon="qr-code-2"
+                  disabled={loading}
+                  onPress={() => onStartTwoFactorSetup('TOTP')}
+                />
+                <ListRow
+                  title={t('twoFactor.methodEmailOption')}
+                  icon="mail-outline"
+                  disabled={loading}
+                  onPress={() => onStartTwoFactorSetup('EMAIL')}
+                />
+                {loading ? <ActivityIndicator color={palette.header} /> : null}
+                {cancelButton}
+              </>
+            ),
+          };
+        }
+        return {
+          title: t('twoFactor.enableButton'),
+          body: (
+            <>
+              {twoFactorSetup.method === 'TOTP' ? (
+                <>
+                  <AppText variant="normalBody" tone="body">
+                    {t('twoFactor.setupStep1Totp')}
+                  </AppText>
+                  {twoFactorSetup.secretKey ? (
+                    <View
+                      style={[
+                        styles.codeBox,
+                        { backgroundColor: palette.scnd, borderColor: palette.border },
+                      ]}>
+                      <AppText variant="smallBody" tone="body">
+                        {t('twoFactor.setupSecretLabel')}
+                      </AppText>
+                      <AppText variant="bigBody" style={styles.mono} selectable>
+                        {twoFactorSetup.secretKey}
+                      </AppText>
+                      <Button
+                        label={t('twoFactor.copySecret')}
+                        icon="content-copy"
+                        variant="outline"
+                        size="small"
+                        fullWidth={false}
+                        style={styles.copySecret}
+                        onPress={async () => {
+                          if (
+                            twoFactorSetup.secretKey &&
+                            (await copyToClipboard(twoFactorSetup.secretKey))
+                          ) {
+                            setTwoFactorInfo(t('twoFactor.secretCopied'));
+                          }
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </>
+              ) : (
+                <AppText variant="normalBody" tone="body">
+                  {t('twoFactor.setupEmailSent')}
+                </AppText>
+              )}
+              <TextField
+                label={t('twoFactor.setupStep2Code')}
+                placeholder={t('twoFactor.codePlaceholder')}
+                keyboardType="number-pad"
+                autoComplete="one-time-code"
+                value={twoFactorCode}
+                onChangeText={setTwoFactorCode}
+                editable={!loading}
+                onSubmitEditing={onEnableTwoFactor}
+              />
+              {feedback}
+              <Button
+                label={t('twoFactor.confirmEnableButton')}
+                loading={loading}
+                onPress={onEnableTwoFactor}
+              />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      case '2fa-disable':
+        return {
+          title: t('twoFactor.disableTitle'),
+          description: t('twoFactor.disableBody'),
+          body: (
+            <>
+              {twoFactorStatus?.method === 'EMAIL' ? (
+                <Button
+                  label={t('twoFactor.sendEmailCodeButton')}
+                  icon="mail-outline"
+                  variant="outline"
+                  size="small"
+                  loading={loading}
+                  onPress={onRequestDisableEmailCode}
+                />
+              ) : null}
+              <TextField
+                label={t('twoFactor.disablePasswordLabel')}
+                secureTextEntry
+                value={twoFactorPassword}
+                onChangeText={setTwoFactorPassword}
+                editable={!loading}
+              />
+              <TextField
+                label={t('twoFactor.disableCodeLabel')}
+                autoCapitalize="characters"
+                value={twoFactorCode}
+                onChangeText={setTwoFactorCode}
+                editable={!loading}
+              />
+              {feedback}
+              <Button
+                label={t('twoFactor.confirmDisableButton')}
+                variant="danger"
+                loading={loading}
+                onPress={onDisableTwoFactor}
+              />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      case '2fa-regen':
+        if (recoveryCodes) {
+          return {
+            title: t('twoFactor.recoveryTitle'),
+            description: t('twoFactor.recoveryWarning'),
+            body: recoveryCodesView,
+          };
+        }
+        return {
+          title: t('twoFactor.regenerateTitle'),
+          description: t('twoFactor.regenerateBody'),
+          body: (
+            <>
+              <TextField
+                label={t('twoFactor.disablePasswordLabel')}
+                secureTextEntry
+                value={twoFactorPassword}
+                onChangeText={setTwoFactorPassword}
+                editable={!loading}
+              />
+              <TextField
+                label={t('twoFactor.disableCodeLabel')}
+                autoCapitalize="characters"
+                value={twoFactorCode}
+                onChangeText={setTwoFactorCode}
+                editable={!loading}
+              />
+              {feedback}
+              <Button
+                label={t('twoFactor.regenerateConfirmButton')}
+                loading={loading}
+                onPress={onRegenerateRecoveryCodes}
+              />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      case 'bug-report':
+        return {
+          title: t('bugReport.title'),
+          description: t('bugReport.subtitle'),
+          body: (
+            <>
+              <SegmentedControl
+                value={bugReason}
+                onChange={setBugReason}
+                options={[
+                  { key: 'BUG_REPORT', label: t('bugReport.categoryBug') },
+                  { key: 'FEEDBACK', label: t('bugReport.categoryFeedback') },
+                ]}
+              />
+              <TextField
+                label={t('bugReport.descriptionLabel')}
+                placeholder={t('bugReport.descriptionPlaceholder')}
+                value={bugDescription}
+                onChangeText={setBugDescription}
+                error={bugError}
+                editable={!loading}
+                multiline
+                style={styles.bugInput}
+              />
+              <PrefRow
+                label={t('bugReport.includeDiagnostics')}
+                value={bugIncludeDiagnostics}
+                onChange={setBugIncludeDiagnostics}
+              />
+              <Button
+                label={t('bugReport.submitButton')}
+                icon="send"
+                loading={loading}
+                onPress={onSubmitBugReport}
+              />
+              {cancelButton}
+            </>
+          ),
+        };
+
+      default:
+        return { body: null };
+    }
+  };
+
+  const openSheetContent = sheetContent();
+
+  return (
+    <Screen scroll contentStyle={styles.screen}>
+      <ScreenHeader title={t('settings.title')} />
+
+      <Section label={t('settings.appearanceSection')}>
+        <SegmentedControl<ThemeMode>
+          value={mode}
+          onChange={(next) => void setMode(next)}
+          options={[
+            { key: 'light', label: t('theme.light') },
+            { key: 'dark', label: t('theme.dark') },
+            { key: 'oled', label: t('theme.oled') },
+          ]}
+        />
+      </Section>
+
+      <Section label={t('settings.languageSection')}>
+        <SegmentedControl<SupportedLanguage>
+          value={language}
+          onChange={(next) => void setLanguage(next)}
+          options={[
+            { key: 'de', label: t('language.de') },
+            { key: 'en', label: t('language.en') },
+          ]}
+        />
+      </Section>
+
+      <Section label={t('settings.accountSection')}>
+        {!signedIn ? (
+          <Card>
             <AppText variant="normalBody" tone="body">
               {t('guest.actionRequiredBody')}
             </AppText>
             <Button
               label={t('auth.logIn')}
-              variant="primary"
               size="medium"
               onPress={() => router.push('/(auth)/login')}
             />
@@ -473,622 +809,191 @@ export default function SettingsScreen() {
               size="medium"
               onPress={() => router.push('/(auth)/register')}
             />
-          </>
+          </Card>
         ) : (
           <>
-            <Button
-              label={t('settings.changePassword')}
-              variant="outline"
-              size="medium"
-              onPress={() => {
-                resetSheetFields();
-                setSheet('password');
-              }}
+            <ListRow
+              title={t('settings.changePassword')}
+              icon="lock-outline"
+              onPress={() => openSheet('password')}
             />
-            <View
-              style={[
-                styles.twoFactorBox,
-                { backgroundColor: palette.scnd, borderColor: palette.border },
-              ]}>
-              <AppText variant="normalBody">{t('twoFactor.sectionTitle')}</AppText>
-              <AppText variant="smallBody" tone="body">
-                {twoFactorStatus?.enabled
-                  ? t('twoFactor.statusEnabled', { method: twoFactorMethodLabel })
-                  : t('twoFactor.statusDisabled')}
-              </AppText>
-              {twoFactorStatus?.enabled ? (
-                <AppText variant="smallBody" tone="body">
-                  {t('twoFactor.remainingRecoveryCodes', {
-                    count: twoFactorStatus.remainingRecoveryCodes,
-                  })}
-                </AppText>
-              ) : null}
-              {twoFactorStatus?.enabled ? (
-                <View style={styles.twoFactorActions}>
-                  <Button
-                    label={t('twoFactor.regenerateCodesButton')}
-                    variant="outline"
-                    size="small"
-                    onPress={() => {
-                      resetSheetFields();
-                      setSheet('2fa-regen');
-                    }}
-                  />
-                  <Button
-                    label={t('twoFactor.disableButton')}
-                    variant="danger"
-                    size="small"
-                    onPress={() => {
-                      resetSheetFields();
-                      setSheet('2fa-disable');
-                    }}
-                  />
-                </View>
-              ) : (
+            <ListRow
+              title={t('twoFactor.sectionTitle')}
+              icon="verified-user"
+              subtitle={
+                twoFactorStatus?.enabled
+                  ? `${t('twoFactor.statusEnabled', { method: twoFactorMethodLabel })} · ${t(
+                      'twoFactor.remainingRecoveryCodes',
+                      { count: twoFactorStatus.remainingRecoveryCodes },
+                    )}`
+                  : t('twoFactor.statusDisabled')
+              }
+              onPress={twoFactorStatus?.enabled ? undefined : () => openSheet('2fa-enable')}
+            />
+            {twoFactorStatus?.enabled ? (
+              <View style={styles.inlineActions}>
                 <Button
-                  label={t('twoFactor.enableButton')}
-                  variant="primary"
+                  label={t('twoFactor.regenerateCodesButton')}
+                  variant="outline"
                   size="small"
-                  onPress={() => {
-                    resetSheetFields();
-                    setSheet('2fa-enable');
-                  }}
+                  fullWidth={false}
+                  style={styles.inlineAction}
+                  onPress={() => openSheet('2fa-regen')}
                 />
-              )}
-            </View>
-            <Button
-              label={t('settings.activeSessions')}
-              variant="outline"
-              size="medium"
+                <Button
+                  label={t('twoFactor.disableButton')}
+                  variant="outline"
+                  size="small"
+                  fullWidth={false}
+                  style={styles.inlineAction}
+                  onPress={() => openSheet('2fa-disable')}
+                />
+              </View>
+            ) : null}
+            <ListRow
+              title={t('settings.activeSessions')}
+              icon="devices"
               onPress={() => router.push('/sessions' as unknown as Href)}
             />
-            <Button
-              label={t('settings.exportData')}
-              variant="outline"
-              size="medium"
-              loading={exportingData}
+            <ListRow
+              title={t('settings.exportData')}
+              icon="download"
+              disabled={exportingData}
+              trailing={exportingData ? <ActivityIndicator color={palette.header} /> : undefined}
               onPress={() => void onExportData()}
             />
-            <Button
-              label={t('settings.blockedAccounts')}
-              variant="outline"
-              size="medium"
+            <ListRow
+              title={t('settings.blockedAccounts')}
+              icon="block"
               onPress={() => router.push('/blocked-users' as unknown as Href)}
-            />
-            <Button
-              label={t('settings.deleteAccount')}
-              variant="danger"
-              size="medium"
-              onPress={() => {
-                resetSheetFields();
-                setSheet('delete');
-              }}
             />
           </>
         )}
-      </View>
+      </Section>
 
-      {!isGuest && isLoggedIn ? (
-        <View style={[styles.section, { backgroundColor: palette.prim }]}>
-          <AppText variant="mediumHeader">{t('settings.notificationsSection')}</AppText>
-          <PrefRow
-            label={t('settings.pushNotifications')}
-            value={pushEnabled}
-            onChange={async (value) => {
-              setPushEnabled(value);
-              await NotificationPrefs.setPushEnabled(value);
-              await applyReminderSync();
-            }}
-          />
-          <PrefRow
-            label={t('settings.morningQuest')}
-            value={morningEnabled}
-            onChange={async (value) => {
-              setMorningEnabled(value);
-              await NotificationPrefs.setMorningQuestEnabled(value);
-              await applyReminderSync();
-            }}
-          />
-          <PrefRow
-            label={t('settings.newFollowers')}
-            value={followerEnabled}
-            onChange={async (value) => {
-              setFollowerEnabled(value);
-              await NotificationPrefs.setNewFollowerEnabled(value);
-            }}
-          />
-          <PrefRow
-            label={t('settings.likesComments')}
-            value={likesEnabled}
-            onChange={async (value) => {
-              setLikesEnabled(value);
-              await NotificationPrefs.setLikesCommentsEnabled(value);
-            }}
-          />
-          <PrefRow
-            label={t('settings.marketing')}
-            value={marketingEnabled}
-            onChange={async (value) => {
-              setMarketingEnabled(value);
-              await NotificationPrefs.setMarketingEnabled(value);
-            }}
-          />
-          <Button
-            label={t('settings.questReminderTimes')}
-            variant="outline"
-            size="medium"
+      {signedIn ? (
+        <Section label={t('settings.notificationsSection')}>
+          <View style={[styles.group, { backgroundColor: palette.prim, borderColor: palette.border }]}>
+            <PrefRow
+              label={t('settings.pushNotifications')}
+              value={pushEnabled}
+              onChange={async (value) => {
+                setPushEnabled(value);
+                await NotificationPrefs.setPushEnabled(value);
+                await applyReminderSync();
+              }}
+            />
+            <PrefRow
+              label={t('settings.morningQuest')}
+              value={morningEnabled}
+              onChange={async (value) => {
+                setMorningEnabled(value);
+                await NotificationPrefs.setMorningQuestEnabled(value);
+                await applyReminderSync();
+              }}
+            />
+            <PrefRow
+              label={t('settings.newFollowers')}
+              value={followerEnabled}
+              onChange={async (value) => {
+                setFollowerEnabled(value);
+                await NotificationPrefs.setNewFollowerEnabled(value);
+              }}
+            />
+            <PrefRow
+              label={t('settings.likesComments')}
+              value={likesEnabled}
+              onChange={async (value) => {
+                setLikesEnabled(value);
+                await NotificationPrefs.setLikesCommentsEnabled(value);
+              }}
+            />
+            <PrefRow
+              label={t('settings.marketing')}
+              value={marketingEnabled}
+              onChange={async (value) => {
+                setMarketingEnabled(value);
+                await NotificationPrefs.setMarketingEnabled(value);
+              }}
+            />
+          </View>
+          <ListRow
+            title={t('settings.questReminderTimes')}
+            icon="schedule"
             onPress={() => router.push('/reminders' as unknown as Href)}
           />
-        </View>
+        </Section>
       ) : null}
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
-        <AppText variant="mediumHeader">{t('bugReport.sectionTitle')}</AppText>
-        <Button
-          label={t('bugReport.openButton')}
-          variant="outline"
-          size="medium"
+      <Section label={t('bugReport.sectionTitle')}>
+        <ListRow
+          title={t('bugReport.openButton')}
+          icon="bug-report"
           onPress={() => {
             if (!requireAuth(t('guest.reasonBugReport'))) return;
-            resetSheetFields();
-            setSheet('bug-report');
+            openSheet('bug-report');
           }}
         />
-        <Button
-          label={t('diagnostics.copyButton')}
-          variant="subtle"
-          size="medium"
+        <ListRow
+          title={t('diagnostics.copyButton')}
+          icon="content-copy"
+          chevron={false}
           onPress={() => void onCopyDiagnostics()}
         />
-      </View>
+      </Section>
 
-      <View style={[styles.section, { backgroundColor: palette.prim }]}>
-        <AppText variant="mediumHeader">{t('settings.legalSection')}</AppText>
-        <Button
-          label={t('settings.termsOfService')}
-          variant="subtle"
-          size="medium"
+      <Section label={t('settings.legalSection')}>
+        <ListRow
+          title={t('settings.termsOfService')}
+          icon="description"
           onPress={() => router.push('/legal/agb' as unknown as Href)}
         />
-        <Button
-          label={t('settings.privacyPolicy')}
-          variant="subtle"
-          size="medium"
+        <ListRow
+          title={t('settings.privacyPolicy')}
+          icon="privacy-tip"
           onPress={() => router.push('/legal/datenschutz' as unknown as Href)}
         />
-        <Button
-          label={t('settings.imprint')}
-          variant="subtle"
-          size="medium"
+        <ListRow
+          title={t('settings.imprint')}
+          icon="info-outline"
           onPress={() => router.push('/legal/imprint' as unknown as Href)}
         />
-      </View>
+      </Section>
 
-      <Modal visible={sheet !== null} transparent animationType="fade" onRequestClose={closeSheet}>
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-          onPress={closeSheet}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            {sheet === 'password' ? (
-              <>
-                <AppText variant="mediumHeader">{t('settings.changePasswordTitle')}</AppText>
-                <TextField
-                  label={t('settings.currentPasswordLabel')}
-                  secureTextEntry
-                  value={oldPassword}
-                  onChangeText={setOldPassword}
-                  error={oldError}
-                  editable={!loading}
-                />
-                <TextField
-                  label={t('settings.newPasswordLabel')}
-                  secureTextEntry
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  error={newError}
-                  editable={!loading}
-                  valid={newPassword.length >= 6}
-                />
-                <TextField
-                  label={t('settings.confirmNewPasswordLabel')}
-                  secureTextEntry
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  error={confirmError}
-                  editable={!loading}
-                />
-                <Button label={t('common.save')} loading={loading} onPress={onChangePassword} />
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={loading}
-                  onPress={closeSheet}
-                />
-              </>
-            ) : null}
+      {signedIn ? (
+        <Section>
+          <ListRow
+            title={t('settings.deleteAccount')}
+            icon="delete-forever"
+            destructive
+            chevron={false}
+            onPress={() => openSheet('delete')}
+          />
+        </Section>
+      ) : null}
 
-            {sheet === 'delete' ? (
-              <>
-                <AppText variant="mediumHeader">{t('settings.deleteTitle')}</AppText>
-                <AppText variant="normalBody" tone="body">
-                  {confirmDeleteStep
-                    ? t('settings.deletePromptConfirm')
-                    : t('settings.deletePromptPassword')}
-                </AppText>
-                {!confirmDeleteStep ? (
-                  <TextField
-                    label={t('auth.password')}
-                    secureTextEntry
-                    value={deletePassword}
-                    onChangeText={setDeletePassword}
-                    error={deleteError}
-                    editable={!loading}
-                  />
-                ) : deleteError ? (
-                  <AppText variant="smallBody" tone="danger">
-                    {deleteError}
-                  </AppText>
-                ) : null}
-                {confirmDeleteStep ? (
-                  <>
-                    <Button
-                      label={t('settings.yesDeletePermanently')}
-                      variant="danger"
-                      loading={loading}
-                      onPress={onDeleteAccount}
-                    />
-                    <Button
-                      label={t('settings.goBack')}
-                      variant="outline"
-                      size="medium"
-                      disabled={loading}
-                      onPress={() => setConfirmDeleteStep(false)}
-                    />
-                  </>
-                ) : (
-                  <Button
-                    label={t('settings.deleteForever')}
-                    variant="danger"
-                    loading={loading}
-                    onPress={confirmDelete}
-                  />
-                )}
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={loading}
-                  onPress={closeSheet}
-                />
-              </>
-            ) : null}
-
-            {sheet === '2fa-enable' ? (
-              recoveryCodes ? (
-                <>
-                  <AppText variant="mediumHeader">{t('twoFactor.recoveryTitle')}</AppText>
-                  <AppText variant="smallBody" tone="body">
-                    {t('twoFactor.recoveryWarning')}
-                  </AppText>
-                  <View style={[styles.codeBox, { backgroundColor: palette.scnd }]}>
-                    {recoveryCodes.map((rc) => (
-                      <AppText key={rc} variant="normalBody" style={styles.mono}>
-                        {rc}
-                      </AppText>
-                    ))}
-                  </View>
-                  <Button
-                    label={t('twoFactor.copyAllCodes')}
-                    variant="outline"
-                    size="medium"
-                    onPress={async () => {
-                      if (await copyToClipboard(recoveryCodes.join('\n'))) {
-                        setTwoFactorInfo(t('twoFactor.codesCopied'));
-                      }
-                    }}
-                  />
-                  {twoFactorInfo ? (
-                    <AppText variant="smallBody" tone="success">
-                      {twoFactorInfo}
-                    </AppText>
-                  ) : null}
-                  <Button label={t('common.done')} onPress={closeSheet} />
-                </>
-              ) : !twoFactorSetup ? (
-                <>
-                  <AppText variant="mediumHeader">{t('twoFactor.sectionTitle')}</AppText>
-                  <AppText variant="normalBody" tone="body">
-                    {t('twoFactor.chooseMethod')}
-                  </AppText>
-                  {twoFactorError ? (
-                    <AppText variant="smallBody" tone="danger">
-                      {twoFactorError}
-                    </AppText>
-                  ) : null}
-                  <Button
-                    label={t('twoFactor.methodTotpOption')}
-                    loading={loading}
-                    onPress={() => onStartTwoFactorSetup('TOTP')}
-                  />
-                  <Button
-                    label={t('twoFactor.methodEmailOption')}
-                    variant="outline"
-                    loading={loading}
-                    onPress={() => onStartTwoFactorSetup('EMAIL')}
-                  />
-                  <Button
-                    label={t('common.cancel')}
-                    variant="subtle"
-                    size="medium"
-                    disabled={loading}
-                    onPress={closeSheet}
-                  />
-                </>
-              ) : (
-                <>
-                  <AppText variant="mediumHeader">{t('twoFactor.enableButton')}</AppText>
-                  {twoFactorSetup.method === 'TOTP' ? (
-                    <>
-                      <AppText variant="smallBody" tone="body">
-                        {t('twoFactor.setupStep1Totp')}
-                      </AppText>
-                      {twoFactorSetup.secretKey ? (
-                        <View style={[styles.codeBox, { backgroundColor: palette.scnd }]}>
-                          <AppText variant="smallBody" tone="body">
-                            {t('twoFactor.setupSecretLabel')}
-                          </AppText>
-                          <AppText variant="normalBody" style={styles.mono} selectable>
-                            {twoFactorSetup.secretKey}
-                          </AppText>
-                          <Button
-                            label={t('twoFactor.copySecret')}
-                            variant="outline"
-                            size="small"
-                            onPress={async () => {
-                              if (
-                                twoFactorSetup.secretKey &&
-                                (await copyToClipboard(twoFactorSetup.secretKey))
-                              ) {
-                                setTwoFactorInfo(t('twoFactor.secretCopied'));
-                              }
-                            }}
-                          />
-                        </View>
-                      ) : null}
-                    </>
-                  ) : (
-                    <AppText variant="normalBody" tone="body">
-                      {t('twoFactor.setupEmailSent')}
-                    </AppText>
-                  )}
-
-                  <TextField
-                    label={t('twoFactor.setupStep2Code')}
-                    placeholder={t('twoFactor.codePlaceholder')}
-                    keyboardType="number-pad"
-                    value={twoFactorCode}
-                    onChangeText={setTwoFactorCode}
-                    editable={!loading}
-                    onSubmitEditing={onEnableTwoFactor}
-                  />
-                  {twoFactorError ? (
-                    <AppText variant="smallBody" tone="danger">
-                      {twoFactorError}
-                    </AppText>
-                  ) : null}
-                  {twoFactorInfo ? (
-                    <AppText variant="smallBody" tone="success">
-                      {twoFactorInfo}
-                    </AppText>
-                  ) : null}
-                  <Button
-                    label={t('twoFactor.confirmEnableButton')}
-                    loading={loading}
-                    onPress={onEnableTwoFactor}
-                  />
-                  <Button
-                    label={t('common.cancel')}
-                    variant="subtle"
-                    size="medium"
-                    disabled={loading}
-                    onPress={closeSheet}
-                  />
-                </>
-              )
-            ) : null}
-
-            {sheet === '2fa-disable' ? (
-              <>
-                <AppText variant="mediumHeader">{t('twoFactor.disableTitle')}</AppText>
-                <AppText variant="normalBody" tone="body">
-                  {t('twoFactor.disableBody')}
-                </AppText>
-                {twoFactorStatus?.method === 'EMAIL' ? (
-                  <Button
-                    label={t('twoFactor.sendEmailCodeButton')}
-                    variant="outline"
-                    size="small"
-                    loading={loading}
-                    onPress={onRequestDisableEmailCode}
-                  />
-                ) : null}
-                <TextField
-                  label={t('twoFactor.disablePasswordLabel')}
-                  secureTextEntry
-                  value={twoFactorPassword}
-                  onChangeText={setTwoFactorPassword}
-                  editable={!loading}
-                />
-                <TextField
-                  label={t('twoFactor.disableCodeLabel')}
-                  autoCapitalize="characters"
-                  value={twoFactorCode}
-                  onChangeText={setTwoFactorCode}
-                  editable={!loading}
-                />
-                {twoFactorError ? (
-                  <AppText variant="smallBody" tone="danger">
-                    {twoFactorError}
-                  </AppText>
-                ) : null}
-                {twoFactorInfo ? (
-                  <AppText variant="smallBody" tone="success">
-                    {twoFactorInfo}
-                  </AppText>
-                ) : null}
-                <Button
-                  label={t('twoFactor.confirmDisableButton')}
-                  variant="danger"
-                  loading={loading}
-                  onPress={onDisableTwoFactor}
-                />
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={loading}
-                  onPress={closeSheet}
-                />
-              </>
-            ) : null}
-
-            {sheet === '2fa-regen' ? (
-              recoveryCodes ? (
-                <>
-                  <AppText variant="mediumHeader">{t('twoFactor.recoveryTitle')}</AppText>
-                  <AppText variant="smallBody" tone="body">
-                    {t('twoFactor.recoveryWarning')}
-                  </AppText>
-                  <View style={[styles.codeBox, { backgroundColor: palette.scnd }]}>
-                    {recoveryCodes.map((rc) => (
-                      <AppText key={rc} variant="normalBody" style={styles.mono}>
-                        {rc}
-                      </AppText>
-                    ))}
-                  </View>
-                  <Button
-                    label={t('twoFactor.copyAllCodes')}
-                    variant="outline"
-                    size="medium"
-                    onPress={async () => {
-                      if (await copyToClipboard(recoveryCodes.join('\n'))) {
-                        setTwoFactorInfo(t('twoFactor.codesCopied'));
-                      }
-                    }}
-                  />
-                  {twoFactorInfo ? (
-                    <AppText variant="smallBody" tone="success">
-                      {twoFactorInfo}
-                    </AppText>
-                  ) : null}
-                  <Button label={t('common.done')} onPress={closeSheet} />
-                </>
-              ) : (
-                <>
-                  <AppText variant="mediumHeader">{t('twoFactor.regenerateTitle')}</AppText>
-                  <AppText variant="normalBody" tone="body">
-                    {t('twoFactor.regenerateBody')}
-                  </AppText>
-                  <TextField
-                    label={t('twoFactor.disablePasswordLabel')}
-                    secureTextEntry
-                    value={twoFactorPassword}
-                    onChangeText={setTwoFactorPassword}
-                    editable={!loading}
-                  />
-                  <TextField
-                    label={t('twoFactor.disableCodeLabel')}
-                    autoCapitalize="characters"
-                    value={twoFactorCode}
-                    onChangeText={setTwoFactorCode}
-                    editable={!loading}
-                  />
-                  {twoFactorError ? (
-                    <AppText variant="smallBody" tone="danger">
-                      {twoFactorError}
-                    </AppText>
-                  ) : null}
-                  <Button
-                    label={t('twoFactor.regenerateConfirmButton')}
-                    loading={loading}
-                    onPress={onRegenerateRecoveryCodes}
-                  />
-                  <Button
-                    label={t('common.cancel')}
-                    variant="subtle"
-                    size="medium"
-                    disabled={loading}
-                    onPress={closeSheet}
-                  />
-                </>
-              )
-            ) : null}
-
-            {sheet === 'bug-report' ? (
-              <>
-                <AppText variant="mediumHeader">{t('bugReport.title')}</AppText>
-                <AppText variant="smallBody" tone="body">
-                  {t('bugReport.subtitle')}
-                </AppText>
-                <View style={[styles.segmentedRow, { backgroundColor: palette.scnd }]}>
-                  {(
-                    [
-                      { key: 'BUG_REPORT', label: t('bugReport.categoryBug') },
-                      { key: 'FEEDBACK', label: t('bugReport.categoryFeedback') },
-                    ] as const satisfies readonly { key: BugReportReason; label: string }[]
-                  ).map((item) => {
-                    const active = bugReason === item.key;
-                    return (
-                      <Pressable
-                        key={item.key}
-                        onPress={() => setBugReason(item.key)}
-                        style={[
-                          styles.segmentOption,
-                          active && { backgroundColor: palette.prim },
-                        ]}>
-                        <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
-                          {item.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <TextField
-                  label={t('bugReport.descriptionLabel')}
-                  placeholder={t('bugReport.descriptionPlaceholder')}
-                  value={bugDescription}
-                  onChangeText={setBugDescription}
-                  error={bugError}
-                  editable={!loading}
-                  multiline
-                  style={styles.bugInput}
-                />
-                <PrefRow
-                  label={t('bugReport.includeDiagnostics')}
-                  value={bugIncludeDiagnostics}
-                  onChange={setBugIncludeDiagnostics}
-                />
-                <Button
-                  label={t('bugReport.submitButton')}
-                  loading={loading}
-                  onPress={onSubmitBugReport}
-                />
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={loading}
-                  onPress={closeSheet}
-                />
-              </>
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Sheet
+        visible={sheet !== null}
+        onClose={closeSheet}
+        dismissible={!loading}
+        title={openSheetContent.title}
+        description={openSheetContent.description}>
+        {openSheetContent.body}
+      </Sheet>
     </Screen>
+  );
+}
+
+function Section({ label, children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      {label ? (
+        <AppText variant="smallBody" tone="body" style={styles.sectionLabel} accessibilityRole="header">
+          {label}
+        </AppText>
+      ) : null}
+      {children}
+    </View>
   );
 }
 
@@ -1096,25 +1001,31 @@ function PrefRow({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: boolean;
   onChange: (value: boolean) => void | Promise<void>;
+  disabled?: boolean;
 }) {
   const { palette } = useTheme();
 
   return (
-    <View style={styles.prefRow}>
-      <AppText variant="normalBody" style={styles.prefLabel}>
+    <View style={[styles.prefRow, disabled && styles.prefDisabled]}>
+      <AppText variant="bigBody" style={styles.prefLabel}>
         {label}
       </AppText>
       <Switch
+        accessibilityLabel={label}
         value={value}
+        disabled={disabled}
         onValueChange={(next) => {
           void onChange(next);
         }}
-        trackColor={{ false: palette.scnd, true: palette.success }}
-        thumbColor={palette.header}
+        // Monochrome: "on" is the primary-button color, like every other active state.
+        trackColor={{ false: palette.scnd, true: palette.primaryButton }}
+        thumbColor={value ? palette.primaryButtonText : palette.body}
+        ios_backgroundColor={palette.scnd}
       />
     </View>
   );
@@ -1127,58 +1038,51 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.two,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
   },
-  segmentedRow: {
-    flexDirection: 'row',
-    borderRadius: Radius.pill,
-    padding: Spacing.one,
-    gap: Spacing.one,
+  sectionLabel: {
+    fontFamily: FontFamily.semiBold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginLeft: Spacing.one,
   },
-  segmentOption: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
-  },
-  twoFactorBox: {
+  group: {
     borderRadius: Radius.field,
-    borderWidth: 1,
-    padding: Spacing.three,
-    gap: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.one,
   },
-  twoFactorActions: {
+  inlineActions: {
+    flexDirection: 'row',
     gap: Spacing.two,
-    marginTop: Spacing.two,
+  },
+  inlineAction: {
+    flex: 1,
   },
   codeBox: {
     borderRadius: Radius.field,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: Spacing.three,
-    gap: Spacing.one,
+    gap: Spacing.two,
+  },
+  copySecret: {
+    alignSelf: 'flex-start',
   },
   mono: {
     fontVariant: ['tabular-nums'],
+    letterSpacing: 1,
   },
   prefRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
-    paddingVertical: Spacing.one,
+    minHeight: 48,
+  },
+  prefDisabled: {
+    opacity: 0.45,
   },
   prefLabel: {
     flex: 1,
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    borderTopLeftRadius: Radius.sheet,
-    borderTopRightRadius: Radius.sheet,
-    padding: Spacing.four,
-    gap: Spacing.three,
   },
   bugInput: {
     minHeight: 96,

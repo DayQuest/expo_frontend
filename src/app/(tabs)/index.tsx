@@ -1,31 +1,29 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { QuestVote } from '@/components/quest/quest-vote';
 import { AppText } from '@/components/ui/app-text';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
+import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Sheet } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing } from '@/constants/theme';
+import { useToast } from '@/components/ui/toast';
+import { IconButton } from '@/components/ui/touchable';
+import { IconSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  QuestService,
-  type QuestInfo,
-  type UserInfo,
-} from '@/lib/api/quest-service';
+import { QuestService, type QuestInfo, type UserInfo } from '@/lib/api/quest-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
+import { haptic } from '@/lib/haptics';
 import { useI18n, type TranslationKey } from '@/lib/i18n';
 
 type Segment = 'quest' | 'vote';
@@ -37,47 +35,11 @@ function getGreetingKey(): TranslationKey {
   return 'quest.greetingEvening';
 }
 
-function SegmentControl({
-  value,
-  onChange,
-}: {
-  value: Segment;
-  onChange: (value: Segment) => void;
-}) {
-  const { palette } = useTheme();
-  const { t } = useI18n();
-
-  return (
-    <View style={[styles.segments, { backgroundColor: palette.scnd }]}>
-      {(
-        [
-          { key: 'quest', label: t('quest.tabYourQuest') },
-          { key: 'vote', label: t('quest.tabQuestVote') },
-        ] as const
-      ).map((item) => {
-        const active = value === item.key;
-        return (
-          <Pressable
-            key={item.key}
-            onPress={() => onChange(item.key)}
-            style={[
-              styles.segment,
-              active && { backgroundColor: palette.prim },
-            ]}>
-            <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
-              {item.label}
-            </AppText>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 function YourQuest() {
   const { username: sessionUsername, isGuest, requireAuth } = useAuth();
   const { palette } = useTheme();
   const { t } = useI18n();
+  const toast = useToast();
 
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [questInfo, setQuestInfo] = useState<QuestInfo | null>(null);
@@ -91,7 +53,6 @@ function YourQuest() {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   // Today's quest video is already up: say so instead of inviting a reroll.
   const questDone = !isGuest && Boolean(questInfo?.completedToday);
 
@@ -136,15 +97,24 @@ function YourQuest() {
     }, [load]),
   );
 
+  const refresh = () => {
+    setRefreshing(true);
+    load({ soft: true });
+  };
+  const refreshControl = useRefreshControl(refreshing, refresh);
+
   const onReroll = async () => {
     if (!requireAuth(t('guest.reasonReroll'))) return;
     if (rerolling || remainingRerolls <= 0) return;
     setRerolling(true);
-    setToast(null);
     try {
       const ok = await QuestService.rerollQuest();
-      if (ok) await load({ soft: true });
-      else setError(t('quest.rerollError'));
+      if (ok) {
+        haptic('success');
+        await load({ soft: true });
+      } else {
+        toast.error(t('quest.rerollError'));
+      }
     } finally {
       setRerolling(false);
     }
@@ -158,11 +128,11 @@ function YourQuest() {
     try {
       const ok = await QuestService.reportQuest(questUuid, reportReason.trim());
       if (ok) {
-        setToast(t('quest.reportSuccess'));
+        toast.success(t('quest.reportSuccess'));
         setReportReason('');
         setReportOpen(false);
       } else {
-        setToast(t('quest.reportError'));
+        toast.error(t('quest.reportError'));
       }
     } finally {
       setReportLoading(false);
@@ -173,7 +143,7 @@ function YourQuest() {
     if (!requireAuth(t('guest.reasonStartQuest'))) return;
     const questUuid = (questInfo?.uuid ?? '').trim();
     if (!questInfo || !questUuid || questUuid === 'NONE') {
-      setToast(t('quest.missingIdToast'));
+      toast.error(t('quest.missingIdToast'));
       return;
     }
     router.push({
@@ -188,216 +158,194 @@ function YourQuest() {
 
   const displayName = isGuest
     ? t('guest.greetingName')
-    : userInfo?.username ?? sessionUsername ?? (loading ? '…' : t('common.unknown'));
+    : userInfo?.username ?? sessionUsername ?? null;
+
+  const renderQuestCard = () => {
+    if (loading && !questInfo) {
+      return (
+        <Card style={styles.questCard} accessibilityLabel={t('quest.loading')}>
+          <Skeleton width="40%" height={12} />
+          <Skeleton width="75%" height={24} />
+          <Skeleton width="100%" height={16} />
+          <Skeleton width="90%" height={16} />
+        </Card>
+      );
+    }
+    if (!questInfo) {
+      return (
+        <Card style={[styles.questCard, styles.emptyBox]}>
+          <MaterialIcons
+            name={error ? 'cloud-off' : 'hourglass-empty'}
+            size={IconSize.xl}
+            color={palette.body}
+          />
+          <AppText variant="mediumHeader" style={styles.centerText}>
+            {error ?? t('quest.noQuest')}
+          </AppText>
+          <AppText variant="normalBody" tone="body" style={styles.centerText}>
+            {t('quest.noQuestHint')}
+          </AppText>
+          <Button
+            label={t('common.retry')}
+            variant="outline"
+            size="small"
+            icon="refresh"
+            fullWidth={false}
+            loading={loading}
+            onPress={() => load()}
+          />
+        </Card>
+      );
+    }
+    return (
+      <Card style={styles.questCard}>
+        <View style={styles.cardHeader}>
+          <View style={styles.cardEyebrow}>
+            <MaterialIcons name="flag" size={IconSize.sm} color={palette.body} />
+            <AppText variant="smallBody" tone="body">
+              {t('quest.tabYourQuest')}
+            </AppText>
+          </View>
+          <IconButton
+            icon="more-horiz"
+            size={IconSize.md}
+            color={palette.body}
+            accessibilityLabel={t('quest.menuLabel')}
+            onPress={() => setMenuOpen(true)}
+            style={styles.menuBtn}
+          />
+        </View>
+        <AppText variant="bigHeader">{questInfo.title ?? t('quest.noQuest')}</AppText>
+        <AppText variant="bigBody" tone="body">
+          {questInfo.description ?? t('quest.noQuestHint')}
+        </AppText>
+        {questDone ? (
+          <View style={[styles.doneBadge, { backgroundColor: palette.success }]}>
+            <MaterialIcons name="check-circle" size={IconSize.sm} color={palette.onSemanticButton} />
+            <AppText variant="smallBody" style={{ color: palette.onSemanticButton }}>
+              {t('quest.doneToday')}
+            </AppText>
+          </View>
+        ) : null}
+      </Card>
+    );
+  };
 
   return (
-    <Screen
-      scroll
-      safeArea={false}
-      contentStyle={styles.questScreen}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            load({ soft: true });
-          }}
-          tintColor={palette.header}
-          colors={[palette.header]}
-        />
-      }>
-      <AppText variant="normalBody" tone="body" style={styles.greeting}>
-        {t(getGreetingKey())}
-      </AppText>
-      <AppText variant="display" style={styles.name}>
-        {displayName}!
-      </AppText>
+    <Screen scroll safeArea={false} contentStyle={styles.questScreen} refreshControl={refreshControl}>
+      <View style={styles.greetingRow}>
+        <View style={styles.greetingText}>
+          <AppText variant="normalBody" tone="body">
+            {t(getGreetingKey())}
+          </AppText>
+          {displayName ? (
+            <AppText variant="display" numberOfLines={1}>
+              {displayName}!
+            </AppText>
+          ) : (
+            <Skeleton width={180} height={36} />
+          )}
+        </View>
+        <WebRefreshButton refreshing={refreshing} onRefresh={refresh} />
+      </View>
 
       {isGuest ? (
-        <View
-          style={[
-            styles.guestBanner,
-            { backgroundColor: palette.prim, borderColor: palette.border },
-          ]}>
+        <Card padding={Spacing.three}>
           <AppText variant="smallBody" tone="body">
             {t('guest.previewBanner')}
           </AppText>
-        </View>
+        </Card>
       ) : null}
 
-      <View style={[styles.card, { backgroundColor: palette.prim }]}>
-        {loading && !questInfo ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator color={palette.header} />
-            <AppText variant="normalBody" tone="body">
-              {t('quest.loading')}
-            </AppText>
-          </View>
-        ) : !questInfo ? (
-          // One clear failure state inside the card (was: "No quest" card
-          // plus a separate red error line underneath saying the same thing).
-          <View style={styles.emptyBox}>
-            <MaterialIcons
-              name={error ? 'cloud-off' : 'hourglass-empty'}
-              size={32}
-              color={palette.body}
-            />
-            <AppText variant="mediumHeader" style={styles.centerText}>
-              {error ?? t('quest.noQuest')}
-            </AppText>
-            <AppText variant="normalBody" tone="body" style={styles.centerText}>
-              {t('quest.noQuestHint')}
-            </AppText>
-            <Button
-              label={t('common.retry')}
-              variant="subtle"
-              size="small"
-              icon="refresh"
-              fullWidth={false}
-              onPress={() => load()}
-            />
-          </View>
-        ) : (
-          <>
-            <View style={styles.cardHeader}>
-              <AppText variant="mediumHeader" style={styles.cardTitle}>
-                {questInfo?.title ?? t('quest.noQuest')}
-              </AppText>
-              {questInfo ? (
-                <Pressable
-                  onPress={() => setMenuOpen(true)}
-                  hitSlop={12}
-                  accessibilityLabel={t('quest.menuLabel')}>
-                  <MaterialIcons name="more-horiz" size={22} color={palette.body} />
-                </Pressable>
-              ) : null}
-            </View>
-            <AppText variant="bigBody" tone="body">
-              {questInfo?.description ?? t('quest.noQuestHint')}
-            </AppText>
-          </>
-        )}
-      </View>
+      {renderQuestCard()}
 
       {error && questInfo ? (
         <AppText variant="smallBody" tone="danger">
           {error}
         </AppText>
       ) : null}
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
-        </AppText>
-      ) : null}
 
-      {questDone ? (
-        <View style={[styles.doneBadge, { borderColor: palette.success }]}>
-          <MaterialIcons name="check-circle" size={20} color={palette.success} />
-          <AppText variant="normalBody" tone="success">
-            {t('quest.doneToday')}
-          </AppText>
-        </View>
-      ) : null}
-
-      {remainingRerolls > 0 && !questDone ? (
+      <View style={styles.actions}>
         <Button
-          label={t('quest.rerollLabel', { count: remainingRerolls })}
-          variant="outline"
-          size="medium"
-          loading={rerolling}
-          disabled={loading || !questInfo}
-          onPress={onReroll}
-          fullWidth={false}
-          style={styles.reroll}
+          label={questDone ? t('quest.postAnother') : t('quest.startQuest')}
+          variant={questDone ? 'outline' : 'primary'}
+          icon="add-a-photo"
+          disabled={!questInfo}
+          onPress={startQuest}
         />
-      ) : null}
+        {remainingRerolls > 0 && !questDone ? (
+          <Button
+            label={t('quest.rerollLabel', { count: remainingRerolls })}
+            variant="subtle"
+            size="medium"
+            icon="casino"
+            loading={rerolling}
+            disabled={loading || !questInfo}
+            onPress={onReroll}
+          />
+        ) : null}
+      </View>
 
-      <Button
-        label={questDone ? t('quest.postAnother') : t('quest.startQuest')}
-        variant={questDone ? 'outline' : 'primary'}
-        icon="add-a-photo"
-        disabled={!questInfo}
-        onPress={startQuest}
-      />
+      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
+        <ListRow
+          title={t('quest.reportQuest')}
+          icon="flag"
+          destructive
+          chevron={false}
+          onPress={() => {
+            setMenuOpen(false);
+            if (!requireAuth(t('guest.reasonReportQuest'))) return;
+            setReportOpen(true);
+          }}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          onPress={() => setMenuOpen(false)}
+        />
+      </Sheet>
 
-      <Modal
-        visible={menuOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMenuOpen(false)}>
-        <Pressable
-          style={[styles.modalBackdrop, { backgroundColor: palette.backdrop }]}
-          onPress={() => setMenuOpen(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            <View style={[styles.sheetHandle, { backgroundColor: palette.body }]} />
-            <Button
-              label={t('quest.reportQuest')}
-              variant="subtle"
-              icon="report"
-              onPress={() => {
-                setMenuOpen(false);
-                if (!requireAuth(t('guest.reasonReportQuest'))) return;
-                setReportOpen(true);
-              }}
-            />
-            <Button
-              label={t('common.cancel')}
-              variant="outline"
-              size="medium"
-              onPress={() => setMenuOpen(false)}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
+      <Sheet
         visible={reportOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setReportOpen(false)}>
-        <Pressable
-          style={[styles.modalBackdrop, { backgroundColor: palette.backdrop }]}
-          onPress={() => setReportOpen(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            <AppText variant="mediumHeader">{t('quest.reportTitle')}</AppText>
-            <AppText variant="normalBody" tone="body">
-              {t('quest.reportPrompt')}
-            </AppText>
-            <TextField
-              label={t('quest.reportReasonLabel')}
-              value={reportReason}
-              onChangeText={setReportReason}
-              editable={!reportLoading}
-              multiline
-              style={styles.reportInput}
-            />
-            <Button
-              label={t('quest.submitReport')}
-              variant="danger"
-              loading={reportLoading}
-              disabled={!reportReason.trim()}
-              onPress={onReport}
-            />
-            <Button
-              label={t('common.cancel')}
-              variant="outline"
-              size="medium"
-              onPress={() => setReportOpen(false)}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+        onClose={() => !reportLoading && setReportOpen(false)}
+        dismissible={!reportLoading}
+        title={t('quest.reportTitle')}
+        description={t('quest.reportPrompt')}>
+        <TextField
+          label={t('quest.reportReasonLabel')}
+          value={reportReason}
+          onChangeText={setReportReason}
+          editable={!reportLoading}
+          multiline
+          style={styles.reportInput}
+        />
+        <Button
+          label={t('quest.submitReport')}
+          variant="danger"
+          loading={reportLoading}
+          disabled={!reportReason.trim()}
+          onPress={onReport}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={reportLoading}
+          onPress={() => setReportOpen(false)}
+        />
+      </Sheet>
     </Screen>
   );
 }
 
 export default function QuestScreen() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const [segment, setSegment] = useState<Segment>('quest');
+  // Mount the vote list on first visit, then keep both mounted so switching
+  // segments doesn't refetch or lose scroll position.
+  const [voteVisited, setVoteVisited] = useState(false);
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: palette.base }]} edges={['top']}>
@@ -406,9 +354,26 @@ export default function QuestScreen() {
         <BrandLogo height={22} style={styles.brandLogo} />
       </View>
       <View style={styles.segmentWrap}>
-        <SegmentControl value={segment} onChange={setSegment} />
+        <SegmentedControl
+          value={segment}
+          onChange={(next) => {
+            if (next === 'vote') setVoteVisited(true);
+            setSegment(next);
+          }}
+          options={[
+            { key: 'quest', label: t('quest.tabYourQuest') },
+            { key: 'vote', label: t('quest.tabQuestVote') },
+          ]}
+        />
       </View>
-      {segment === 'quest' ? <YourQuest /> : <QuestVote />}
+      <View style={[styles.pane, segment !== 'quest' && styles.hidden]}>
+        <YourQuest />
+      </View>
+      {voteVisited ? (
+        <View style={[styles.pane, segment !== 'vote' && styles.hidden]}>
+          <QuestVote />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -428,92 +393,63 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     marginBottom: Spacing.two,
   },
-  segments: {
-    flexDirection: 'row',
-    borderRadius: Radius.pill,
-    padding: Spacing.one,
-    gap: Spacing.one,
-  },
-  segment: {
+  pane: {
     flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
+  },
+  hidden: {
+    display: 'none',
   },
   questScreen: {
-    gap: Spacing.three,
+    gap: Spacing.four,
     paddingBottom: Spacing.six,
   },
-  greeting: {
-    textAlign: 'center',
-  },
-  name: {
-    textAlign: 'center',
-    marginBottom: Spacing.three,
-  },
-  guestBanner: {
-    borderRadius: Radius.card,
-    borderWidth: 1,
-    padding: Spacing.three,
-  },
-  card: {
-    borderRadius: Radius.card,
-    padding: Spacing.four,
+  greetingRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: Spacing.two,
-    minHeight: 140,
+    paddingTop: Spacing.two,
+  },
+  greetingText: {
+    flex: 1,
+    gap: Spacing.one,
+  },
+  questCard: {
+    gap: Spacing.three,
+    padding: Spacing.four,
+    minHeight: 160,
   },
   cardHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
   },
-  cardTitle: {
-    flex: 1,
+  cardEyebrow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  menuBtn: {
+    marginRight: -Spacing.three,
+    marginVertical: -Spacing.two,
   },
   emptyBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.three,
   },
   centerText: {
     textAlign: 'center',
   },
-  loadingBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.four,
-  },
   doneBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: Spacing.one,
+    borderRadius: Radius.pill,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.two + Spacing.one,
+  },
+  actions: {
     gap: Spacing.two,
-    borderWidth: 1,
-    borderRadius: Radius.field,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-  },
-  reroll: {
-    alignSelf: 'center',
-  },
-  modalBackdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    borderTopLeftRadius: Radius.sheet,
-    borderTopRightRadius: Radius.sheet,
-    padding: Spacing.four,
-    gap: Spacing.three,
-  },
-  sheetHandle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: Spacing.one,
   },
   reportInput: {
     minHeight: 80,
