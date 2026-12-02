@@ -2,21 +2,21 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
+import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { Sheet } from '@/components/ui/sheet';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing } from '@/constants/theme';
+import { useToast } from '@/components/ui/toast';
+import { IconButton, Touchable } from '@/components/ui/touchable';
+import { IconSize, MinTouch, Radius, Spacing, VideoOverlay } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { badgeAssetUrl, BadgeService, type BadgeItem } from '@/lib/api/badge-service';
 import { BlockService, type BlockStatus } from '@/lib/api/block-service';
@@ -40,10 +40,94 @@ type ProfileViewProps = {
   username?: string;
 };
 
+const NOT_BLOCKED: BlockStatus = { blocked: false, blockedBy: false, hidden: false };
+
+type ProfileBundle =
+  | { kind: 'notFound' }
+  | {
+      kind: 'ok';
+      profile: UserProfile;
+      uuid: string;
+      videos: FeedVideo[] | null;
+      allBadges: BadgeItem[] | null;
+      userBadges: BadgeItem[] | null;
+      followers: number;
+      streak: number;
+      followed: boolean;
+      friendStatus: FriendshipStatus;
+      friendshipItem: FriendshipItem | null;
+      blockStatus: BlockStatus;
+    };
+
+/** Everything the profile screen shows, fetched in two parallel waves. */
+async function fetchProfileBundle(opts: {
+  username?: string;
+  isSelf: boolean;
+  readOnly: boolean;
+}): Promise<ProfileBundle> {
+  const { username, isSelf, readOnly } = opts;
+  const resolved = await UserService.resolveProfile({
+    username: isSelf ? null : username,
+    self: isSelf,
+    guest: readOnly,
+  });
+  if (!resolved) return { kind: 'notFound' };
+
+  const name = resolved.profile.username ?? username ?? '';
+  const [allBadges, userBadges, videos] = await Promise.all([
+    BadgeService.getAllBadges(),
+    resolved.uuid ? BadgeService.getUserBadges(resolved.uuid) : Promise.resolve([]),
+    resolved.uuid ? UserService.fetchUserVideos(resolved.uuid) : Promise.resolve(null),
+  ]);
+
+  const base = {
+    kind: 'ok' as const,
+    profile: resolved.profile,
+    uuid: resolved.uuid,
+    videos,
+    allBadges,
+    userBadges,
+  };
+
+  if (readOnly) {
+    return {
+      ...base,
+      followers: Number(resolved.profile.followers ?? 0),
+      streak: 0,
+      followed: false,
+      friendStatus: 'NONE',
+      friendshipItem: null,
+      blockStatus: NOT_BLOCKED,
+    };
+  }
+
+  const other = !isSelf && Boolean(resolved.uuid);
+  const [followers, streak, followed, friendState, blockStatus] = await Promise.all([
+    name ? UserService.countFollowers(name) : Promise.resolve(Number(resolved.profile.followers ?? 0)),
+    resolved.uuid ? UserService.getStreak(resolved.uuid) : Promise.resolve(0),
+    other ? UserService.isFollowed(resolved.uuid) : Promise.resolve(false),
+    other
+      ? FriendService.getStatus(resolved.uuid)
+      : Promise.resolve({ status: 'NONE' as FriendshipStatus, item: null }),
+    other ? BlockService.getStatus(resolved.uuid) : Promise.resolve(NOT_BLOCKED),
+  ]);
+
+  return {
+    ...base,
+    followers,
+    streak,
+    followed,
+    friendStatus: friendState.status,
+    friendshipItem: friendState.item,
+    blockStatus,
+  };
+}
+
 export function ProfileView({ username }: ProfileViewProps) {
   const { username: sessionUsername, isReady, isLoggedIn, isGuest, signOut, requireAuth } = useAuth();
   const { palette } = useTheme();
   const { t } = useI18n();
+  const toast = useToast();
   const isSelf = !username || username === sessionUsername;
   const isReadOnlyVisitor = !isLoggedIn;
 
@@ -56,7 +140,7 @@ export function ProfileView({ username }: ProfileViewProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
@@ -70,11 +154,7 @@ export function ProfileView({ username }: ProfileViewProps) {
   const [friendshipItem, setFriendshipItem] = useState<FriendshipItem | null>(null);
   const [friendBusy, setFriendBusy] = useState(false);
 
-  const [blockStatus, setBlockStatus] = useState<BlockStatus>({
-    blocked: false,
-    blockedBy: false,
-    hidden: false,
-  });
+  const [blockStatus, setBlockStatus] = useState<BlockStatus>(NOT_BLOCKED);
   const [blockBusy, setBlockBusy] = useState(false);
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
 
@@ -95,152 +175,74 @@ export function ProfileView({ username }: ProfileViewProps) {
     setOwnVideos(null);
     setLoading(!(isSelf && isGuest));
     setError(null);
-    setBlockStatus({ blocked: false, blockedBy: false, hidden: false });
+    setBlockStatus(NOT_BLOCKED);
   }
 
-  const load = useCallback(async () => {
-    if (isSelf && isGuest) {
-      setProfile(null);
-      setUuid('');
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-
-    try {
-      const resolved = await UserService.resolveProfile({
-        username: isSelf ? null : username,
-        self: isSelf,
-        guest: isReadOnlyVisitor,
-      });
-      if (!resolved) {
+  const applyBundle = useCallback(
+    (bundle: ProfileBundle) => {
+      if (bundle.kind === 'notFound') {
         setError(t('profile.notFound'));
         setProfile(null);
         return;
       }
+      setError(null);
+      setProfile(bundle.profile);
+      setUuid(bundle.uuid);
+      setOwnVideos(bundle.videos);
+      if (bundle.allBadges) setAllBadges(bundle.allBadges);
+      if (bundle.userBadges) setEarnedBadges(bundle.userBadges);
+      setFollowers(bundle.followers);
+      setStreak(bundle.streak);
+      setFollowed(bundle.followed);
+      setFriendStatus(bundle.friendStatus);
+      setFriendshipItem(bundle.friendshipItem);
+      setBlockStatus(bundle.blockStatus);
+    },
+    [t],
+  );
 
-      setProfile(resolved.profile);
-      setUuid(resolved.uuid);
-      setOwnVideos(resolved.uuid ? await UserService.fetchUserVideos(resolved.uuid) : null);
-
-      const name = resolved.profile.username ?? username ?? '';
-      const [allBadgesRes, userBadgesRes] = await Promise.all([
-        BadgeService.getAllBadges(),
-        resolved.uuid ? BadgeService.getUserBadges(resolved.uuid) : Promise.resolve([]),
-      ]);
-      if (allBadgesRes) setAllBadges(allBadgesRes);
-      if (userBadgesRes) setEarnedBadges(userBadgesRes);
-
-      if (isReadOnlyVisitor) {
-        setFollowers(Number(resolved.profile.followers ?? 0));
-        setStreak(0);
-        setFollowed(false);
-        setFriendStatus('NONE');
-        setFriendshipItem(null);
-        setBlockStatus({ blocked: false, blockedBy: false, hidden: false });
-        return;
+  /** retry: full loading state; refresh: pull/refresh indicator only. */
+  const reload = useCallback(
+    async (mode: 'retry' | 'refresh') => {
+      if (isSelf && isGuest) return;
+      if (mode === 'retry') {
+        setLoading(true);
+        setError(null);
+      } else {
+        setRefreshing(true);
       }
-
-      const [followerCount, streakValue, isFollowing, friendState, blockState] = await Promise.all([
-        name ? UserService.countFollowers(name) : Promise.resolve(Number(resolved.profile.followers ?? 0)),
-        resolved.uuid ? UserService.getStreak(resolved.uuid) : Promise.resolve(0),
-        isSelf || !resolved.uuid ? Promise.resolve(false) : UserService.isFollowed(resolved.uuid),
-        isSelf || !resolved.uuid
-          ? Promise.resolve({ status: 'NONE' as FriendshipStatus, item: null })
-          : FriendService.getStatus(resolved.uuid),
-        isSelf || !resolved.uuid
-          ? Promise.resolve({ blocked: false, blockedBy: false, hidden: false } as BlockStatus)
-          : BlockService.getStatus(resolved.uuid),
-      ]);
-      setFollowers(followerCount);
-      setStreak(streakValue);
-      setFollowed(isFollowing);
-      setFriendStatus(friendState.status);
-      setFriendshipItem(friendState.item);
-      setBlockStatus(blockState);
-    } catch {
-      setError(t('profile.loadError'));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [isGuest, isReadOnlyVisitor, isSelf, t, username]);
+      try {
+        applyBundle(await fetchProfileBundle({ username, isSelf, readOnly: isReadOnlyVisitor }));
+      } catch {
+        if (mode === 'refresh' && profile) toast.error(t('profile.loadError'));
+        else setError(t('profile.loadError'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [applyBundle, isGuest, isReadOnlyVisitor, isSelf, profile, t, toast, username],
+  );
 
   useEffect(() => {
-    if (!isReady || (isSelf && isGuest)) {
-      return;
-    }
-
+    if (!isReady || (isSelf && isGuest)) return;
     let cancelled = false;
     (async () => {
       try {
-        const resolved = await UserService.resolveProfile({
-          username: isSelf ? null : username,
-          self: isSelf,
-          guest: isReadOnlyVisitor,
-        });
-        if (cancelled) return;
-        if (!resolved) {
-          setError(t('profile.notFound'));
-          setProfile(null);
-          return;
-        }
-
-        setProfile(resolved.profile);
-        setUuid(resolved.uuid);
-
-        const name = resolved.profile.username ?? username ?? '';
-        const [allBadgesRes, userBadgesRes, userVideos] = await Promise.all([
-          BadgeService.getAllBadges(),
-          resolved.uuid ? BadgeService.getUserBadges(resolved.uuid) : Promise.resolve([]),
-          resolved.uuid ? UserService.fetchUserVideos(resolved.uuid) : Promise.resolve(null),
-        ]);
-        if (cancelled) return;
-        setOwnVideos(userVideos);
-        if (allBadgesRes) setAllBadges(allBadgesRes);
-        if (userBadgesRes) setEarnedBadges(userBadgesRes);
-
-        if (isReadOnlyVisitor) {
-          setFollowers(Number(resolved.profile.followers ?? 0));
-          setStreak(0);
-          setFollowed(false);
-          setFriendStatus('NONE');
-          setFriendshipItem(null);
-          setBlockStatus({ blocked: false, blockedBy: false, hidden: false });
-          return;
-        }
-
-        const [followerCount, streakValue, isFollowing, friendState, blockState] = await Promise.all([
-          name ? UserService.countFollowers(name) : Promise.resolve(Number(resolved.profile.followers ?? 0)),
-          resolved.uuid ? UserService.getStreak(resolved.uuid) : Promise.resolve(0),
-          isSelf || !resolved.uuid ? Promise.resolve(false) : UserService.isFollowed(resolved.uuid),
-          isSelf || !resolved.uuid
-            ? Promise.resolve({ status: 'NONE' as FriendshipStatus, item: null })
-            : FriendService.getStatus(resolved.uuid),
-          isSelf || !resolved.uuid
-            ? Promise.resolve({ blocked: false, blockedBy: false, hidden: false } as BlockStatus)
-            : BlockService.getStatus(resolved.uuid),
-        ]);
-        if (cancelled) return;
-        setFollowers(followerCount);
-        setStreak(streakValue);
-        setFollowed(isFollowing);
-        setFriendStatus(friendState.status);
-        setFriendshipItem(friendState.item);
-        setBlockStatus(blockState);
+        const bundle = await fetchProfileBundle({ username, isSelf, readOnly: isReadOnlyVisitor });
+        if (!cancelled) applyBundle(bundle);
       } catch {
         if (!cancelled) setError(t('profile.loadError'));
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isGuest, isReady, isReadOnlyVisitor, isSelf, t, username]);
+  }, [applyBundle, isGuest, isReady, isReadOnlyVisitor, isSelf, t, username]);
+
+  const refreshControl = useRefreshControl(refreshing, () => reload('refresh'));
 
   const goBackSafely = useCallback(() => {
     if (router.canGoBack()) {
@@ -253,15 +255,18 @@ export function ProfileView({ username }: ProfileViewProps) {
   const onFollowToggle = async () => {
     if (!requireAuth(t('guest.reasonFollow'))) return;
     if (!uuid || followBusy || isSelf) return;
+    const next = !followed;
+    // Optimistic, rolled back on failure.
+    setFollowed(next);
+    setFollowers((n) => Math.max(0, n + (next ? 1 : -1)));
     setFollowBusy(true);
     try {
-      const ok = followed ? await UserService.unfollow(uuid) : await UserService.follow(uuid);
+      const ok = next ? await UserService.follow(uuid) : await UserService.unfollow(uuid);
       if (!ok) {
-        setToast(t('profile.followFailed'));
-        return;
+        setFollowed(!next);
+        setFollowers((n) => Math.max(0, n + (next ? -1 : 1)));
+        toast.error(t('profile.followFailed'));
       }
-      setFollowed(!followed);
-      setFollowers((n) => Math.max(0, n + (followed ? -1 : 1)));
     } finally {
       setFollowBusy(false);
     }
@@ -305,23 +310,23 @@ export function ProfileView({ username }: ProfileViewProps) {
       if (friendStatus === 'PENDING' && friendshipItem?.id && friendshipItem.friendUuid !== uuid) {
         const ok = await FriendService.acceptRequest(friendshipItem.id);
         if (!ok) {
-          setToast(t('profile.friendActionError'));
+          toast.error(t('profile.friendActionError'));
           return;
         }
         setFriendStatus('ACCEPTED');
-        setToast(t('friends.acceptSuccess'));
+        toast.success(t('friends.acceptSuccess'));
         return;
       }
 
       if (friendStatus === 'NONE' || friendStatus === 'DECLINED') {
         const res = await FriendService.sendRequest(uuid);
         if (!res) {
-          setToast(t('profile.friendActionError'));
+          toast.error(t('profile.friendActionError'));
           return;
         }
         setFriendStatus(res.status);
         setFriendshipItem(res);
-        setToast(t('friends.requestSent'));
+        toast.success(t('friends.requestSent'));
       }
     } finally {
       setFriendBusy(false);
@@ -357,9 +362,9 @@ export function ProfileView({ username }: ProfileViewProps) {
       if (ok) {
         setReportOpen(false);
         setReportReason('');
-        setToast(t('profile.reportSuccess'));
+        toast.success(t('profile.reportSuccess'));
       } else {
-        setToast(t('profile.reportError'));
+        toast.error(t('profile.reportError'));
       }
     } finally {
       setReportBusy(false);
@@ -373,7 +378,7 @@ export function ProfileView({ username }: ProfileViewProps) {
     try {
       const ok = await BlockService.block(uuid);
       if (!ok) {
-        setToast(t('profile.blockError'));
+        toast.error(t('profile.blockError'));
         return;
       }
       setBlockConfirmOpen(false);
@@ -381,7 +386,7 @@ export function ProfileView({ username }: ProfileViewProps) {
       setFollowed(false);
       setFriendStatus('NONE');
       setFriendshipItem(null);
-      setToast(t('profile.blockSuccess'));
+      toast.success(t('profile.blockSuccess'));
     } finally {
       setBlockBusy(false);
     }
@@ -393,495 +398,482 @@ export function ProfileView({ username }: ProfileViewProps) {
     try {
       const ok = await BlockService.unblock(uuid);
       if (!ok) {
-        setToast(t('profile.unblockError'));
+        toast.error(t('profile.unblockError'));
         return;
       }
-      setBlockStatus({ blocked: false, blockedBy: false, hidden: false });
-      setToast(t('profile.unblockSuccess'));
+      setBlockStatus(NOT_BLOCKED);
+      toast.success(t('profile.unblockSuccess'));
     } finally {
       setBlockBusy(false);
     }
   };
 
+  const topBar = (
+    <View style={styles.topBar}>
+      {!isSelf ? (
+        <IconButton
+          icon="arrow-back"
+          accessibilityLabel={t('common.back')}
+          onPress={goBackSafely}
+          style={styles.edgeLeft}
+        />
+      ) : (
+        <View />
+      )}
+      <View style={styles.topBarRight}>
+        <WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />
+        {isSelf && !isGuest ? (
+          <IconButton
+            icon="settings"
+            accessibilityLabel={t('profile.settings')}
+            onPress={() => router.push('/settings')}
+            style={styles.edgeRight}
+          />
+        ) : !isSelf && profile && !blockStatus.blockedBy ? (
+          <IconButton
+            icon="more-horiz"
+            accessibilityLabel={t('quest.menuLabel')}
+            onPress={() => {
+              if (!requireAuth(t('guest.reasonReportUser'))) return;
+              setMenuOpen(true);
+            }}
+            style={styles.edgeRight}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+
   if (isSelf && isGuest) {
     return (
-      <View style={[styles.guestContainer, { backgroundColor: palette.base }]}>
-        <View style={[styles.guestCard, { backgroundColor: palette.prim }]}>
-          <AppText variant="largeHeader">{t('guest.profileTitle')}</AppText>
-          <AppText variant="normalBody" tone="body">
-            {t('guest.profileBody')}
-          </AppText>
-          <Button
-            label={t('auth.logIn')}
-            variant="primary"
-            onPress={() => router.push('/(auth)/login')}
-          />
-          <Button
-            label={t('auth.register')}
-            variant="outline"
-            onPress={() => router.push('/(auth)/register')}
-          />
-          <Button
-            label={t('profile.settings')}
-            variant="subtle"
-            size="medium"
-            onPress={() => router.push('/settings')}
-          />
+      <SafeAreaView style={[styles.flex, { backgroundColor: palette.base }]} edges={['top']}>
+        <View style={styles.guestContainer}>
+          <Card style={styles.guestCard}>
+            <Avatar size="lg" name="?" style={styles.guestAvatar} />
+            <AppText variant="largeHeader" style={styles.centerText}>
+              {t('guest.profileTitle')}
+            </AppText>
+            <AppText variant="normalBody" tone="body" style={styles.centerText}>
+              {t('guest.profileBody')}
+            </AppText>
+            <Button label={t('auth.logIn')} onPress={() => router.push('/(auth)/login')} />
+            <Button
+              label={t('auth.register')}
+              variant="outline"
+              onPress={() => router.push('/(auth)/register')}
+            />
+            <Button
+              label={t('profile.settings')}
+              icon="settings"
+              variant="subtle"
+              size="medium"
+              onPress={() => router.push('/settings')}
+            />
+          </Card>
         </View>
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (loading && !profile) {
     return (
-      <View style={[styles.center, { backgroundColor: palette.base }]}>
-        <ActivityIndicator color={palette.header} />
-      </View>
+      <SafeAreaView style={[styles.flex, { backgroundColor: palette.base }]} edges={['top']}>
+        <View style={styles.header}>
+          {topBar}
+          <View style={styles.identity}>
+            <Skeleton width={84} height={84} radius={Radius.pill} />
+            <View style={styles.identityText}>
+              <Skeleton width="60%" height={24} />
+              <Skeleton width={110} height={28} radius={Radius.pill} />
+            </View>
+          </View>
+          <Skeleton height={76} radius={Radius.card} />
+          <Skeleton height={44} radius={Radius.pill} />
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (error && !profile) {
     return (
-      <View style={[styles.center, { backgroundColor: palette.base }]}>
-        {!isSelf ? (
-          <Button
-            label={t('common.back')}
-            variant="subtle"
-            size="small"
-            fullWidth={false}
-            onPress={goBackSafely}
-          />
-        ) : null}
-        <AppText variant="normalBody" tone="body">
-          {error}
-        </AppText>
-        <Button label={t('common.retry')} size="medium" fullWidth={false} onPress={load} />
-      </View>
+      <SafeAreaView style={[styles.flex, { backgroundColor: palette.base }]} edges={['top']}>
+        <View style={styles.header}>{topBar}</View>
+        {error === t('profile.notFound') ? (
+          <EmptyState icon="person-off" title={error} />
+        ) : (
+          <ErrorState message={error} retrying={loading} onRetry={() => reload('retry')} />
+        )}
+      </SafeAreaView>
     );
   }
 
-  return (
-    <FlatList
-      data={videos}
-      keyExtractor={(item, index) => item.uuid || `v-${index}`}
-      numColumns={3}
-      contentContainerStyle={[styles.list, { backgroundColor: palette.base }]}
-      style={{ backgroundColor: palette.base }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            load();
-          }}
-          tintColor={palette.header}
-          colors={[palette.header]}
-        />
-      }
-      ListHeaderComponent={
-        <View style={styles.header}>
-          {!isSelf ? (
-            <Button
-              label={t('common.back')}
-              variant="subtle"
-              size="small"
-              fullWidth={false}
-              onPress={goBackSafely}
-            />
-          ) : null}
+  const friendLabel =
+    friendStatus === 'ACCEPTED'
+      ? t('profile.friendsBadge')
+      : friendStatus === 'PENDING'
+        ? friendshipItem && friendshipItem.friendUuid !== uuid
+          ? t('profile.acceptFriend')
+          : t('profile.friendPending')
+        : t('profile.addFriend');
 
-          <View style={styles.identity}>
-            {isSelf ? (
-              <Pressable
-                onPress={() => router.push('/edit-profile' as unknown as Href)}
-                style={styles.avatarWrap}>
-                <Image
-                  source={{ uri: avatar }}
-                  style={[styles.avatar, { backgroundColor: palette.scnd }]}
-                  contentFit="cover"
-                  recyclingKey={`${displayName}-${avatarVersion ?? 0}`}
-                />
-                <View style={[styles.avatarEditBadge, { backgroundColor: palette.prim, borderColor: palette.border }]}>
-                  <MaterialIcons name="edit" size={14} color={palette.header} />
-                </View>
-              </Pressable>
-            ) : (
-              <Image
-                source={{ uri: avatar }}
-                style={[styles.avatar, { backgroundColor: palette.scnd }]}
-                contentFit="cover"
-                recyclingKey={`${displayName}-${avatarVersion ?? 0}`}
-              />
-            )}
-            <View style={styles.identityText}>
-              <AppText variant="largeHeader">@{displayName}</AppText>
-              {isSelf || uuid ? (
-                <Pressable
-                  style={[styles.streakChip, { backgroundColor: palette.prim }]}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/streak',
-                      params: { uuid, username: displayName },
-                    } as unknown as Href)
-                  }>
-                  <MaterialIcons name="local-fire-department" size={16} color={palette.header} />
-                  <AppText variant="smallBody">
-                    {t('profile.streakButton', { count: streak })}
-                  </AppText>
-                </Pressable>
-              ) : null}
-              {(earnedBadgeList.length > 0 || allBadges.length > 0) ? (
-                <View style={styles.badges}>
-                  {earnedBadgeList.slice(0, 6).map((badge) => (
-                    <Pressable
-                      key={badge.id}
-                      onPress={() => {
-                        setSelectedBadge(badge);
-                        setBadgeModalOpen(true);
-                      }}>
-                      <BadgeAvatar badge={badge} size={28} />
-                    </Pressable>
-                  ))}
-                  <Pressable
-                    style={[styles.badgeMorePill, { backgroundColor: palette.prim }]}
-                    onPress={() => {
-                      setSelectedBadge(earnedBadgeList[0] ?? allBadges[0] ?? null);
-                      setBadgeModalOpen(true);
-                    }}>
-                    <AppText variant="smallBody" tone="body">
-                      {t('badges.viewAll')}
-                    </AppText>
-                  </Pressable>
-                </View>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={[styles.stats, { backgroundColor: palette.prim }]}>
-            <Stat
-              label={t('profile.followers')}
-              value={followers}
-              onPress={() => openFollows('followers')}
-            />
-            <Stat label={t('profile.videos')} value={videos.length} />
-            <Stat label={t('profile.votes')} value={votes} />
-          </View>
-          {uuid ? (
-            <Pressable onPress={() => openFollows('following')}>
-              <AppText variant="smallBody" tone="body">
-                {t('profile.viewFollowing')}
-              </AppText>
-            </Pressable>
-          ) : null}
-
-          {toast ? (
-            <AppText variant="smallBody" tone="success">
-              {toast}
-            </AppText>
-          ) : null}
-
-          {!isSelf && blockStatus.blockedBy ? (
-            <View style={[styles.blockNotice, { backgroundColor: palette.scnd }]}>
-              <MaterialIcons name="block" size={18} color={palette.header} />
-              <AppText variant="smallBody" tone="body" style={styles.blockNoticeText}>
-                {t('profile.blockedByBanner', { username: displayName })}
-              </AppText>
-            </View>
-          ) : null}
-
-          {!isSelf && blockStatus.blocked ? (
-            <View style={[styles.blockNotice, { backgroundColor: palette.scnd }]}>
-              <MaterialIcons name="block" size={18} color={palette.header} />
-              <AppText variant="smallBody" tone="body" style={styles.blockNoticeText}>
-                {t('profile.blockedBanner', { username: displayName })}
-              </AppText>
-            </View>
-          ) : null}
-
-          <View style={styles.actions}>
-            {isSelf ? (
-              <>
-                <View style={styles.actionRow}>
-                  <Button
-                    label={t('profile.editProfile')}
-                    variant="primary"
-                    size="medium"
-                    style={styles.actionRowBtn}
-                    onPress={() => router.push('/edit-profile' as unknown as Href)}
-                  />
-                  <Button
-                    label={t('profile.friends')}
-                    variant="outline"
-                    size="medium"
-                    style={styles.actionRowBtn}
-                    onPress={() => router.push('/friends' as unknown as Href)}
-                  />
-                </View>
-                <Button
-                  label={t('profile.settings')}
-                  variant="outline"
-                  size="medium"
-                  onPress={() => router.push('/settings')}
-                />
-                <Button label={t('profile.logOut')} variant="subtle" size="medium" onPress={onLogout} />
-              </>
-            ) : blockStatus.blockedBy ? null : blockStatus.blocked ? (
-              <Button
-                label={t('profile.unblockUser')}
-                variant="outline"
-                size="medium"
-                loading={blockBusy}
-                onPress={onUnblockUser}
-              />
-            ) : (
-              <>
-                <View style={styles.actionRow}>
-                  <Button
-                    label={followed ? t('profile.following') : t('profile.follow')}
-                    variant={followed ? 'outline' : 'primary'}
-                    size="medium"
-                    loading={followBusy}
-                    style={styles.actionRowBtn}
-                    onPress={onFollowToggle}
-                  />
-                  <Button
-                    label={
-                      friendStatus === 'ACCEPTED'
-                        ? t('profile.friendsBadge')
-                        : friendStatus === 'PENDING'
-                          ? friendshipItem && friendshipItem.friendUuid !== uuid
-                            ? t('profile.acceptFriend')
-                            : t('profile.friendPending')
-                          : t('profile.addFriend')
-                    }
-                    variant={friendStatus === 'ACCEPTED' || friendStatus === 'PENDING' ? 'outline' : 'subtle'}
-                    size="medium"
-                    loading={friendBusy}
-                    disabled={
-                      friendStatus === 'ACCEPTED' ||
-                      (friendStatus === 'PENDING' && friendshipItem?.friendUuid === uuid)
-                    }
-                    style={styles.actionRowBtn}
-                    onPress={onFriendAction}
-                  />
-                </View>
-                <View style={styles.actionRow}>
-                  <Button
-                    label={t('profile.reportUser')}
-                    variant="danger"
-                    size="medium"
-                    style={styles.actionRowBtn}
-                    onPress={() => {
-                      if (!requireAuth(t('guest.reasonReportUser'))) return;
-                      setReportOpen(true);
-                    }}
-                  />
-                  <Button
-                    label={t('profile.blockUser')}
-                    variant="subtle"
-                    size="medium"
-                    loading={blockBusy}
-                    style={styles.actionRowBtn}
-                    onPress={() => {
-                      if (!requireAuth(t('guest.reasonReportUser'))) return;
-                      setBlockConfirmOpen(true);
-                    }}
-                  />
-                </View>
-              </>
-            )}
-          </View>
-
-          <AppText variant="mediumHeader" style={styles.gridTitle}>
-            {t('profile.videosTitle')}
-          </AppText>
+  const renderActions = () => {
+    if (isSelf) {
+      return (
+        <View style={styles.actionRow}>
+          <Button
+            label={t('profile.editProfile')}
+            icon="edit"
+            size="medium"
+            style={styles.actionRowBtn}
+            onPress={() => router.push('/edit-profile' as unknown as Href)}
+          />
+          <Button
+            label={t('profile.friends')}
+            icon="group"
+            variant="outline"
+            size="medium"
+            style={styles.actionRowBtn}
+            onPress={() => router.push('/friends' as unknown as Href)}
+          />
         </View>
-      }
-      ListEmptyComponent={
-        <AppText variant="normalBody" tone="body" style={styles.empty}>
-          {t('profile.noVideos')}
+      );
+    }
+    if (blockStatus.blockedBy) return null;
+    if (blockStatus.blocked) {
+      return (
+        <Button
+          label={t('profile.unblockUser')}
+          variant="outline"
+          size="medium"
+          loading={blockBusy}
+          onPress={onUnblockUser}
+        />
+      );
+    }
+    return (
+      <View style={styles.actionRow}>
+        <Button
+          label={followed ? t('profile.following') : t('profile.follow')}
+          icon={followed ? 'check' : 'person-add-alt'}
+          variant={followed ? 'outline' : 'primary'}
+          size="medium"
+          disabled={followBusy}
+          style={styles.actionRowBtn}
+          onPress={onFollowToggle}
+        />
+        <Button
+          label={friendLabel}
+          icon={friendStatus === 'ACCEPTED' ? 'group' : 'group-add'}
+          variant="outline"
+          size="medium"
+          loading={friendBusy}
+          disabled={
+            friendStatus === 'ACCEPTED' ||
+            (friendStatus === 'PENDING' && friendshipItem?.friendUuid === uuid)
+          }
+          style={styles.actionRowBtn}
+          onPress={onFriendAction}
+        />
+      </View>
+    );
+  };
+
+  const header = (
+    <View style={styles.header}>
+      {topBar}
+
+      <View style={styles.identity}>
+        {isSelf ? (
+          <Touchable
+            accessibilityLabel={t('profile.editProfile')}
+            onPress={() => router.push('/edit-profile' as unknown as Href)}>
+            <Avatar
+              uri={avatar}
+              name={displayName}
+              size="xl"
+              badge={
+                <View
+                  style={[
+                    styles.avatarEditBadge,
+                    { backgroundColor: palette.primaryButton, borderColor: palette.base },
+                  ]}>
+                  <MaterialIcons name="edit" size={14} color={palette.primaryButtonText} />
+                </View>
+              }
+            />
+          </Touchable>
+        ) : (
+          <Avatar uri={avatar} name={displayName} size="xl" />
+        )}
+        <View style={styles.identityText}>
+          <AppText variant="largeHeader" numberOfLines={1}>
+            @{displayName}
+          </AppText>
+          {isSelf || uuid ? (
+            <Touchable
+              accessibilityLabel={t('profile.streakButton', { count: streak })}
+              onPress={() =>
+                router.push({
+                  pathname: '/streak',
+                  params: { uuid, username: displayName },
+                } as unknown as Href)
+              }
+              style={[styles.streakChip, { backgroundColor: palette.prim, borderColor: palette.border }]}>
+              <MaterialIcons name="local-fire-department" size={IconSize.sm} color={palette.header} />
+              <AppText variant="smallBody">{t('profile.streakButton', { count: streak })}</AppText>
+            </Touchable>
+          ) : null}
+        </View>
+      </View>
+
+      {earnedBadgeList.length > 0 || allBadges.length > 0 ? (
+        <Touchable
+          accessibilityLabel={t('badges.viewAll')}
+          onPress={() => {
+            setSelectedBadge(earnedBadgeList[0] ?? allBadges[0] ?? null);
+            setBadgeModalOpen(true);
+          }}
+          style={styles.badges}>
+          {earnedBadgeList.slice(0, 6).map((badge) => (
+            <BadgeAvatar key={badge.id} badge={badge} size={28} />
+          ))}
+          <AppText variant="smallBody" tone="body">
+            {t('badges.viewAll')}
+          </AppText>
+          <MaterialIcons name="chevron-right" size={IconSize.sm} color={palette.body} />
+        </Touchable>
+      ) : null}
+
+      <Card padding={0} style={styles.stats}>
+        <Stat
+          label={t('profile.followers')}
+          value={followers}
+          onPress={() => openFollows('followers')}
+        />
+        <View style={[styles.statDivider, { backgroundColor: palette.border }]} />
+        <Stat label={t('profile.videos')} value={videos.length} />
+        <View style={[styles.statDivider, { backgroundColor: palette.border }]} />
+        <Stat label={t('profile.votes')} value={votes} />
+      </Card>
+      {uuid ? (
+        <Touchable onPress={() => openFollows('following')} style={styles.linkRow}>
+          <AppText variant="smallBody" tone="body">
+            {t('profile.viewFollowing')}
+          </AppText>
+          <MaterialIcons name="chevron-right" size={IconSize.sm} color={palette.body} />
+        </Touchable>
+      ) : null}
+
+      {!isSelf && (blockStatus.blockedBy || blockStatus.blocked) ? (
+        <Card padding={Spacing.three} style={styles.blockNotice}>
+          <MaterialIcons name="block" size={IconSize.md} color={palette.header} />
+          <AppText variant="smallBody" tone="body" style={styles.blockNoticeText}>
+            {blockStatus.blockedBy
+              ? t('profile.blockedByBanner', { username: displayName })
+              : t('profile.blockedBanner', { username: displayName })}
+          </AppText>
+        </Card>
+      ) : null}
+
+      {renderActions()}
+
+      <AppText variant="mediumHeader" style={styles.gridTitle}>
+        {t('profile.videosTitle')}
+      </AppText>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={[styles.flex, { backgroundColor: palette.base }]} edges={['top']}>
+      <FlatList
+        data={videos}
+        keyExtractor={(item, index) => item.uuid || `v-${index}`}
+        numColumns={3}
+        contentContainerStyle={styles.list}
+        refreshControl={refreshControl}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          <EmptyState
+            compact
+            icon="videocam-off"
+            title={t('profile.noVideos')}
+            action={
+              isSelf
+                ? { label: t('quest.startQuest'), onPress: () => router.push('/(tabs)') }
+                : undefined
+            }
+          />
+        }
+        renderItem={({ item }) => <VideoTile video={item} />}
+        ListFooterComponent={
+          isSelf ? (
+            <Button
+              label={t('profile.logOut')}
+              icon="logout"
+              variant="subtle"
+              size="medium"
+              onPress={onLogout}
+              style={styles.logout}
+            />
+          ) : null
+        }
+      />
+
+      <Sheet
+        visible={badgeModalOpen}
+        onClose={() => setBadgeModalOpen(false)}
+        title={t('badges.sectionTitle')}
+        description={t('badges.countSummary', {
+          earned: earnedBadgeList.length,
+          total: earnedBadgeList.length + lockedBadgeList.length,
+        })}>
+        {selectedBadge ? (
+          <Card padding={Spacing.three} style={[styles.selectedBadgeCard, { backgroundColor: palette.scnd }]}>
+            <BadgeAvatar badge={selectedBadge} size={56} locked={!earnedIdSet.has(selectedBadge.id)} />
+            <View style={styles.selectedBadgeText}>
+              <AppText variant="bigBody">{selectedBadge.name}</AppText>
+              <AppText variant="smallBody" tone="body">
+                {selectedBadge.description || t('badges.noDescription')}
+              </AppText>
+              <AppText
+                variant="smallBody"
+                tone={earnedIdSet.has(selectedBadge.id) ? 'success' : 'body'}>
+                {earnedIdSet.has(selectedBadge.id)
+                  ? t('badges.earnedStatus')
+                  : t('badges.lockedStatus')}
+              </AppText>
+            </View>
+          </Card>
+        ) : null}
+
+        <AppText variant="smallBody" tone="body">
+          {t('badges.earnedSection')}
         </AppText>
-      }
-      renderItem={({ item }) => <VideoTile video={item} />}
-      ListFooterComponent={
-        <>
-          <Modal
-            visible={badgeModalOpen}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setBadgeModalOpen(false)}>
-            <Pressable
-              style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-              onPress={() => setBadgeModalOpen(false)}>
-              <Pressable
-                style={[styles.sheet, styles.badgeSheet, { backgroundColor: palette.prim }]}
-                onPress={(e) => e.stopPropagation()}>
-                <AppText variant="mediumHeader">{t('badges.sectionTitle')}</AppText>
-                <AppText variant="smallBody" tone="body">
-                  {t('badges.countSummary', {
-                    earned: earnedBadgeList.length,
-                    total: earnedBadgeList.length + lockedBadgeList.length,
-                  })}
-                </AppText>
+        {earnedBadgeList.length === 0 ? (
+          <AppText variant="smallBody" tone="body">
+            {t('badges.noneEarned')}
+          </AppText>
+        ) : (
+          <View style={styles.badgeGrid}>
+            {earnedBadgeList.map((badge) => (
+              <BadgeCell
+                key={`earned-${badge.id}`}
+                badge={badge}
+                selected={selectedBadge?.id === badge.id}
+                onPress={() => setSelectedBadge(badge)}
+              />
+            ))}
+          </View>
+        )}
 
-                {selectedBadge ? (
-                  <View style={[styles.selectedBadgeCard, { backgroundColor: palette.scnd }]}>
-                    <BadgeAvatar badge={selectedBadge} size={44} />
-                    <View style={styles.selectedBadgeText}>
-                      <AppText variant="bigBody">{selectedBadge.name}</AppText>
-                      <AppText variant="smallBody" tone="body">
-                        {selectedBadge.description || t('badges.noDescription')}
-                      </AppText>
-                      <AppText
-                        variant="smallBody"
-                        tone={earnedIdSet.has(selectedBadge.id) ? 'success' : 'body'}>
-                        {earnedIdSet.has(selectedBadge.id)
-                          ? t('badges.earnedStatus')
-                          : t('badges.lockedStatus')}
-                      </AppText>
-                    </View>
-                  </View>
-                ) : null}
+        {lockedBadgeList.length > 0 ? (
+          <>
+            <AppText variant="smallBody" tone="body">
+              {t('badges.lockedSection')}
+            </AppText>
+            <View style={styles.badgeGrid}>
+              {lockedBadgeList.map((badge) => (
+                <BadgeCell
+                  key={`locked-${badge.id}`}
+                  badge={badge}
+                  locked
+                  selected={selectedBadge?.id === badge.id}
+                  onPress={() => setSelectedBadge(badge)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
 
-                <ScrollView style={styles.badgeScroll} contentContainerStyle={styles.badgeScrollInner}>
-                  <AppText variant="smallBody" tone="body">
-                    {t('badges.earnedSection')}
-                  </AppText>
-                  {earnedBadgeList.length === 0 ? (
-                    <AppText variant="smallBody" tone="body">
-                      {t('badges.noneEarned')}
-                    </AppText>
-                  ) : (
-                    earnedBadgeList.map((badge) => (
-                      <Pressable
-                        key={`earned-${badge.id}`}
-                        style={[styles.badgeRow, { backgroundColor: palette.scnd }]}
-                        onPress={() => setSelectedBadge(badge)}>
-                        <BadgeAvatar badge={badge} size={32} />
-                        <View style={styles.selectedBadgeText}>
-                          <AppText variant="normalBody">{badge.name}</AppText>
-                          {badge.description ? (
-                            <AppText variant="smallBody" tone="body" numberOfLines={2}>
-                              {badge.description}
-                            </AppText>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    ))
-                  )}
+        <Button
+          label={t('common.close')}
+          variant="subtle"
+          size="medium"
+          onPress={() => setBadgeModalOpen(false)}
+        />
+      </Sheet>
 
-                  {lockedBadgeList.length > 0 ? (
-                    <>
-                      <AppText variant="smallBody" tone="body" style={styles.lockedHeader}>
-                        {t('badges.lockedSection')}
-                      </AppText>
-                      {lockedBadgeList.map((badge) => (
-                        <Pressable
-                          key={`locked-${badge.id}`}
-                          style={[styles.badgeRow, styles.lockedRow, { backgroundColor: palette.scnd }]}
-                          onPress={() => setSelectedBadge(badge)}>
-                          <BadgeAvatar badge={badge} size={32} locked />
-                          <View style={styles.selectedBadgeText}>
-                            <AppText variant="normalBody" tone="body">
-                              {badge.name}
-                            </AppText>
-                            {badge.description ? (
-                              <AppText variant="smallBody" tone="body" numberOfLines={2}>
-                                {badge.description}
-                              </AppText>
-                            ) : null}
-                          </View>
-                        </Pressable>
-                      ))}
-                    </>
-                  ) : null}
-                </ScrollView>
+      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={`@${displayName}`}>
+        <ListRow
+          title={t('profile.reportUser')}
+          icon="flag"
+          chevron={false}
+          onPress={() => {
+            setMenuOpen(false);
+            setReportOpen(true);
+          }}
+        />
+        {!blockStatus.blocked ? (
+          <ListRow
+            title={t('profile.blockUser')}
+            icon="block"
+            destructive
+            chevron={false}
+            onPress={() => {
+              setMenuOpen(false);
+              setBlockConfirmOpen(true);
+            }}
+          />
+        ) : null}
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          onPress={() => setMenuOpen(false)}
+        />
+      </Sheet>
 
-                <Button
-                  label={t('common.close')}
-                  variant="subtle"
-                  size="medium"
-                  onPress={() => setBadgeModalOpen(false)}
-                />
-              </Pressable>
-            </Pressable>
-          </Modal>
+      <Sheet
+        visible={reportOpen}
+        onClose={() => !reportBusy && setReportOpen(false)}
+        dismissible={!reportBusy}
+        title={t('profile.reportTitle', { username: displayName })}>
+        <TextField
+          label={t('profile.reportReasonLabel')}
+          value={reportReason}
+          onChangeText={setReportReason}
+          editable={!reportBusy}
+          multiline
+          style={styles.reportInput}
+        />
+        <Button
+          label={t('profile.submitReport')}
+          variant="danger"
+          loading={reportBusy}
+          disabled={!reportReason.trim()}
+          onPress={onReportUser}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={reportBusy}
+          onPress={() => setReportOpen(false)}
+        />
+      </Sheet>
 
-          <Modal
-            visible={reportOpen}
-            transparent
-            animationType="fade"
-            onRequestClose={() => !reportBusy && setReportOpen(false)}>
-            <Pressable
-              style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-              onPress={() => !reportBusy && setReportOpen(false)}>
-              <Pressable
-                style={[styles.sheet, { backgroundColor: palette.prim }]}
-                onPress={(e) => e.stopPropagation()}>
-                <AppText variant="mediumHeader">
-                  {t('profile.reportTitle', { username: displayName })}
-                </AppText>
-                <TextField
-                  label={t('profile.reportReasonLabel')}
-                  value={reportReason}
-                  onChangeText={setReportReason}
-                  editable={!reportBusy}
-                  multiline
-                  style={styles.reportInput}
-                />
-                <Button
-                  label={t('profile.submitReport')}
-                  variant="danger"
-                  loading={reportBusy}
-                  onPress={onReportUser}
-                />
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={reportBusy}
-                  onPress={() => setReportOpen(false)}
-                />
-              </Pressable>
-            </Pressable>
-          </Modal>
-
-          <Modal
-            visible={blockConfirmOpen}
-            transparent
-            animationType="fade"
-            onRequestClose={() => !blockBusy && setBlockConfirmOpen(false)}>
-            <Pressable
-              style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-              onPress={() => !blockBusy && setBlockConfirmOpen(false)}>
-              <Pressable
-                style={[styles.sheet, { backgroundColor: palette.prim }]}
-                onPress={(e) => e.stopPropagation()}>
-                <AppText variant="mediumHeader">
-                  {t('profile.blockConfirmTitle', { username: displayName })}
-                </AppText>
-                <AppText variant="normalBody" tone="body">
-                  {t('profile.blockConfirmBody')}
-                </AppText>
-                <Button
-                  label={t('profile.blockUser')}
-                  variant="danger"
-                  loading={blockBusy}
-                  onPress={onBlockUser}
-                />
-                <Button
-                  label={t('common.cancel')}
-                  variant="subtle"
-                  size="medium"
-                  disabled={blockBusy}
-                  onPress={() => setBlockConfirmOpen(false)}
-                />
-              </Pressable>
-            </Pressable>
-          </Modal>
-        </>
-      }
-    />
+      <Sheet
+        visible={blockConfirmOpen}
+        onClose={() => !blockBusy && setBlockConfirmOpen(false)}
+        dismissible={!blockBusy}
+        placement="center"
+        title={t('profile.blockConfirmTitle', { username: displayName })}
+        description={t('profile.blockConfirmBody')}>
+        <Button
+          label={t('profile.blockUser')}
+          variant="danger"
+          loading={blockBusy}
+          onPress={onBlockUser}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={blockBusy}
+          onPress={() => setBlockConfirmOpen(false)}
+        />
+      </Sheet>
+    </SafeAreaView>
   );
 }
 
@@ -920,8 +912,42 @@ function BadgeAvatar({
       source={{ uri: badgeAssetUrl(badge) }}
       style={{ width: size, height: size, opacity: locked ? 0.45 : 1 }}
       contentFit="contain"
+      accessibilityLabel={badge.name}
       onError={() => setFailed(true)}
     />
+  );
+}
+
+function BadgeCell({
+  badge,
+  locked,
+  selected,
+  onPress,
+}: {
+  badge: BadgeItem;
+  locked?: boolean;
+  selected?: boolean;
+  onPress: () => void;
+}) {
+  const { palette } = useTheme();
+  return (
+    <Touchable
+      accessibilityLabel={badge.name}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={0}
+      style={[
+        styles.badgeCell,
+        {
+          backgroundColor: selected ? palette.scnd : 'transparent',
+          borderColor: selected ? palette.borderStrong : palette.border,
+        },
+      ]}>
+      <BadgeAvatar badge={badge} size={40} locked={locked} />
+      <AppText variant="smallBody" tone={locked ? 'body' : 'header'} numberOfLines={1}>
+        {badge.name}
+      </AppText>
+    </Touchable>
   );
 }
 
@@ -944,19 +970,30 @@ function Stat({
   );
   if (onPress) {
     return (
-      <Pressable style={styles.stat} onPress={onPress}>
+      <Touchable
+        feedback="highlight"
+        accessibilityLabel={`${value} ${label}`}
+        hitSlop={0}
+        style={styles.stat}
+        onPress={onPress}>
         {content}
-      </Pressable>
+      </Touchable>
     );
   }
-  return <View style={styles.stat}>{content}</View>;
+  return (
+    <View style={styles.stat} accessible accessibilityLabel={`${value} ${label}`}>
+      {content}
+    </View>
+  );
 }
 
 function VideoTile({ video }: { video: FeedVideo }) {
   const { palette } = useTheme();
 
   return (
-    <Pressable
+    <Touchable
+      accessibilityLabel={video.title || undefined}
+      hitSlop={0}
       style={styles.tile}
       onPress={() =>
         router.push({
@@ -974,92 +1011,96 @@ function VideoTile({ video }: { video: FeedVideo }) {
         source={{ uri: video.thumbnailUrl }}
         style={[styles.thumb, { backgroundColor: palette.scnd }]}
         contentFit="cover"
+        transition={150}
         recyclingKey={video.uuid}
       />
-      <View style={styles.tileMeta}>
-        <MaterialIcons name="thumb-up" size={12} color="#FFFFFF" />
+      <View style={[styles.tileMeta, { backgroundColor: VideoOverlay.scrim }]}>
+        <MaterialIcons name="thumb-up" size={12} color={VideoOverlay.text} />
         <AppText variant="smallBody" style={styles.tileMetaText}>
           {video.upvotes}
         </AppText>
       </View>
-    </Pressable>
+    </Touchable>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   guestContainer: {
     flex: 1,
     justifyContent: 'center',
     padding: Spacing.four,
   },
   guestCard: {
-    borderRadius: Radius.sheet,
-    padding: Spacing.four,
     gap: Spacing.three,
+    padding: Spacing.four,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
+  guestAvatar: {
+    alignSelf: 'center',
+  },
+  centerText: {
+    textAlign: 'center',
   },
   list: {
+    flexGrow: 1,
     paddingBottom: Spacing.six,
   },
   header: {
     paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
     gap: Spacing.three,
     marginBottom: Spacing.two,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: MinTouch,
+  },
+  topBarRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  edgeLeft: {
+    marginLeft: -Spacing.two,
+  },
+  edgeRight: {
+    marginRight: -Spacing.two,
   },
   identity: {
     flexDirection: 'row',
     gap: Spacing.three,
     alignItems: 'center',
   },
-  avatarWrap: {
-    position: 'relative',
-  },
-  avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-  },
   avatarEditBadge: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   identityText: {
     flex: 1,
-    gap: Spacing.one,
+    gap: Spacing.two,
   },
   streakChip: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    minHeight: 32,
+    paddingHorizontal: Spacing.three,
     borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   badges: {
     flexDirection: 'row',
     gap: Spacing.one,
-    flexWrap: 'wrap',
     alignItems: 'center',
-  },
-  badgeMorePill: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderRadius: Radius.pill,
+    alignSelf: 'flex-start',
+    minHeight: MinTouch - Spacing.two,
   },
   badgeFallback: {
     alignItems: 'center',
@@ -1067,23 +1108,30 @@ const styles = StyleSheet.create({
   },
   stats: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    borderRadius: Radius.card,
-    paddingVertical: Spacing.three,
+    alignItems: 'stretch',
+    gap: 0,
+    overflow: 'hidden',
   },
   stat: {
+    flex: 1,
     alignItems: 'center',
     gap: Spacing.half,
+    paddingVertical: Spacing.three,
   },
-  actions: {
-    gap: Spacing.two,
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    marginVertical: Spacing.three,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginTop: -Spacing.two,
   },
   blockNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    borderRadius: Radius.field,
-    padding: Spacing.three,
   },
   blockNoticeText: {
     flex: 1,
@@ -1095,45 +1143,31 @@ const styles = StyleSheet.create({
   actionRowBtn: {
     flex: 1,
   },
-  badgeSheet: {
-    maxHeight: '80%',
-  },
   selectedBadgeCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
   },
   selectedBadgeText: {
     flex: 1,
     gap: Spacing.half,
   },
-  badgeScroll: {
-    maxHeight: 280,
-  },
-  badgeScrollInner: {
+  badgeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.two,
   },
-  badgeRow: {
-    flexDirection: 'row',
+  badgeCell: {
+    width: 84,
     alignItems: 'center',
-    gap: Spacing.three,
+    gap: Spacing.one,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.one,
     borderRadius: Radius.field,
-    padding: Spacing.two,
-  },
-  lockedHeader: {
-    marginTop: Spacing.two,
-  },
-  lockedRow: {
-    opacity: 0.72,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   gridTitle: {
     marginTop: Spacing.two,
-  },
-  empty: {
-    textAlign: 'center',
-    padding: Spacing.four,
   },
   tile: {
     flex: 1 / 3,
@@ -1151,19 +1185,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
+    paddingHorizontal: Spacing.two - Spacing.half,
+    paddingVertical: Spacing.half,
+    borderRadius: Radius.pill,
   },
   tileMetaText: {
-    color: '#FFFFFF',
+    color: VideoOverlay.text,
   },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    borderTopLeftRadius: Radius.sheet,
-    borderTopRightRadius: Radius.sheet,
-    padding: Spacing.four,
-    gap: Spacing.three,
+  logout: {
+    marginTop: Spacing.five,
+    marginHorizontal: Spacing.four,
   },
   reportInput: {
     minHeight: 80,
