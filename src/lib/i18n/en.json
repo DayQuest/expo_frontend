@@ -13,6 +13,12 @@
   "common.done": "Done",
   "common.or": "or",
   "common.unknown": "Unknown",
+  "common.refresh": "Refresh",
+  "common.loadFailed": "Couldn't load this. Check your connection and try again.",
+  "common.actionFailed": "Something went wrong. Please try again.",
+  "common.dismiss": "Dismiss",
+  "common.showPassword": "Show password",
+  "common.hidePassword": "Hide password",
 
   "tabs.quest": "Quest",
   "tabs.video": "Video",

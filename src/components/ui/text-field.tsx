@@ -10,8 +10,10 @@ import {
 } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
-import { letterSpacing, Radius, Spacing, Typography } from '@/constants/theme';
+import { IconButton } from '@/components/ui/touchable';
+import { IconSize, letterSpacing, Radius, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useI18n } from '@/lib/i18n';
 
 export type TextFieldProps = TextInputProps & {
   label?: string;
@@ -27,9 +29,12 @@ export function TextField({
   containerStyle,
   style,
   secureTextEntry,
+  onFocus,
+  onBlur,
   ...rest
 }: TextFieldProps) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(secureTextEntry));
 
@@ -62,13 +67,15 @@ export function TextField({
         <TextInput
           placeholderTextColor={palette.body}
           secureTextEntry={secureTextEntry ? hidden : false}
+          accessibilityLabel={rest.accessibilityLabel ?? label}
+          {...rest}
           onFocus={(e) => {
             setFocused(true);
-            rest.onFocus?.(e);
+            onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
-            rest.onBlur?.(e);
+            onBlur?.(e);
           }}
           style={[
             styles.input,
@@ -76,13 +83,13 @@ export function TextField({
             valid && styles.inputWithIcon,
             style,
           ]}
-          {...rest}
         />
         {secureTextEntry ? (
-          <MaterialIcons
-            name={hidden ? 'visibility-off' : 'visibility'}
-            size={20}
+          <IconButton
+            icon={hidden ? 'visibility-off' : 'visibility'}
+            size={IconSize.md}
             color={palette.body}
+            accessibilityLabel={hidden ? t('common.showPassword') : t('common.hidePassword')}
             onPress={() => setHidden((v) => !v)}
             style={styles.trailingIcon}
           />
@@ -126,7 +133,8 @@ const styles = StyleSheet.create({
     marginRight: Spacing.one,
   },
   trailingIcon: {
-    marginLeft: Spacing.two,
+    // The 44pt touch target is larger than the icon; pull it to the field edge.
+    marginRight: -Spacing.two,
   },
   error: {
     marginLeft: Spacing.one,

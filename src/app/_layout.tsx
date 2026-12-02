@@ -6,6 +6,7 @@ import { useEffect, useMemo } from 'react';
 
 import { AuthPromptModal } from '@/components/auth/auth-prompt-modal';
 import { TermsAcceptanceModal } from '@/components/auth/terms-acceptance-modal';
+import { ToastProvider } from '@/components/ui/toast';
 import { WebDesktopFrame } from '@/components/ui/web-desktop-frame';
 import { INSTRUMENT_SANS_SOURCES } from '@/constants/fonts';
 import { AppThemeProvider, useTheme } from '@/hooks/use-theme';
@@ -36,26 +37,28 @@ function RootShell() {
     <ThemeProvider value={navigationTheme}>
       <StatusBar style={palette.statusBar} />
       <WebDesktopFrame>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.base } }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="camera-publish" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-          <Stack.Screen name="user/[username]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="follows" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="blocked-users" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="account-deletion" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="edit-profile" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="streak" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="legal/[doc]" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="video/[uuid]" options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }} />
-        </Stack>
-        <AuthPromptModal />
-        <TermsAcceptanceModal />
+        <ToastProvider>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.base } }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="camera-publish" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="user/[username]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="follows" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="blocked-users" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="account-deletion" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="edit-profile" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="streak" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="legal/[doc]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="video/[uuid]" options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }} />
+          </Stack>
+          <AuthPromptModal />
+          <TermsAcceptanceModal />
+        </ToastProvider>
       </WebDesktopFrame>
     </ThemeProvider>
   );

@@ -13,6 +13,12 @@
   "common.done": "Fertig",
   "common.or": "oder",
   "common.unknown": "Unbekannt",
+  "common.refresh": "Aktualisieren",
+  "common.loadFailed": "Konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+  "common.actionFailed": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+  "common.dismiss": "Schließen",
+  "common.showPassword": "Passwort anzeigen",
+  "common.hidePassword": "Passwort verbergen",
 
   "tabs.quest": "Quest",
   "tabs.video": "Video",
