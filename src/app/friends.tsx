@@ -1,28 +1,28 @@
-import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ListRow } from '@/components/ui/list-row';
+import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { EmptyState, ErrorState, SkeletonList } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useToast } from '@/components/ui/toast';
+import { IconButton } from '@/components/ui/touchable';
+import { Spacing } from '@/constants/theme';
+import { BlockService } from '@/lib/api/block-service';
 import {
   FriendService,
   type FriendshipItem,
   type FriendshipStatus,
   type UserSearchResult,
 } from '@/lib/api/friend-service';
-import { BlockService } from '@/lib/api/block-service';
 import { profilePictureUrl } from '@/lib/api/user-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
@@ -36,109 +36,105 @@ function formatShortDate(raw?: string): string {
   return date.toLocaleDateString();
 }
 
+type LoadResult = { friends: FriendshipItem[]; requests: FriendshipItem[] } | null;
+
+async function fetchFriendLists(): Promise<LoadResult> {
+  const [friendList, pendingList, hidden] = await Promise.all([
+    FriendService.listFriends(0, 50),
+    FriendService.listPending(0, 50),
+    BlockService.getHiddenIds(),
+  ]);
+  if (friendList === null || pendingList === null) return null;
+  return {
+    friends: friendList.filter((f) => !hidden.has(f.otherUserUuid)),
+    requests: pendingList.filter((f) => !hidden.has(f.otherUserUuid)),
+  };
+}
+
 export default function FriendsScreen() {
   const { isGuest, isLoggedIn, username: sessionUsername } = useAuth();
-  const { palette } = useTheme();
   const { t } = useI18n();
+  const toast = useToast();
+  const signedIn = !isGuest && isLoggedIn;
 
   const [tab, setTab] = useState<FriendsTab>('friends');
   const [friends, setFriends] = useState<FriendshipItem[]>([]);
   const [requests, setRequests] = useState<FriendshipItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(signedIn);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchPerformed, setSearchPerformed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
   const [searchStatuses, setSearchStatuses] = useState<Record<string, FriendshipStatus>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmRemoveUuid, setConfirmRemoveUuid] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    if (isGuest || !isLoggedIn) {
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
+  const applyLists = (result: NonNullable<LoadResult>) => {
+    setFriends(result.friends);
+    setRequests(result.requests);
+  };
 
+  /** retry: full loading state; refresh: pull/refresh indicator; silent: after an action. */
+  const reload = useCallback(async (mode: 'retry' | 'refresh' | 'silent') => {
+    if (mode === 'retry') setLoading(true);
+    if (mode === 'refresh') setRefreshing(true);
     try {
-      const [friendList, pendingList, hidden] = await Promise.all([
-        FriendService.listFriends(0, 50),
-        FriendService.listPending(0, 50),
-        BlockService.getHiddenIds(),
-      ]);
-      if (friendList === null || pendingList === null) {
-        setError(t('friends.loadError'));
-      } else {
-        setError(null);
-        setFriends(friendList.filter((f) => !hidden.has(f.otherUserUuid)));
-        setRequests(pendingList.filter((f) => !hidden.has(f.otherUserUuid)));
+      const result = await fetchFriendLists();
+      if (result === null) {
+        if (mode !== 'silent') setFailed(true);
+        return;
       }
-    } catch {
-      setError(t('friends.loadError'));
+      setFailed(false);
+      applyLists(result);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isGuest, isLoggedIn, t]);
+  }, []);
 
   useEffect(() => {
+    if (!signedIn) return;
     let active = true;
     (async () => {
-      if (isGuest || !isLoggedIn) {
-        await Promise.resolve();
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-        return;
-      }
-
       try {
-        const [friendList, pendingList, hidden] = await Promise.all([
-          FriendService.listFriends(0, 50),
-          FriendService.listPending(0, 50),
-          BlockService.getHiddenIds(),
-        ]);
+        const result = await fetchFriendLists();
         if (!active) return;
-        if (friendList === null || pendingList === null) {
-          setError(t('friends.loadError'));
-        } else {
-          setError(null);
-          setFriends(friendList.filter((f) => !hidden.has(f.otherUserUuid)));
-          setRequests(pendingList.filter((f) => !hidden.has(f.otherUserUuid)));
-        }
-      } catch {
-        if (active) setError(t('friends.loadError'));
+        if (result === null) setFailed(true);
+        else applyLists(result);
       } finally {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+        if (active) setLoading(false);
       }
     })();
     return () => {
       active = false;
     };
-  }, [isGuest, isLoggedIn, t]);
+  }, [signedIn]);
+
+  const refreshControl = useRefreshControl(refreshing, () => reload('refresh'));
 
   const onSearch = async () => {
     const trimmed = searchQuery.trim();
     if (!trimmed) {
-      setToast(t('friends.searchHint'));
+      toast.show(t('friends.searchHint'));
       return;
     }
     setSearching(true);
     setSearchPerformed(true);
-    setToast(null);
+    setSearchFailed(false);
     try {
       const [found, hidden] = await Promise.all([
         FriendService.searchUsers(trimmed, 0, 15),
         BlockService.getHiddenIds(),
       ]);
+      if (found === null) {
+        setSearchFailed(true);
+        setSearchResults([]);
+        return;
+      }
       const filtered = found.filter(
         (u) =>
           u.username.toLowerCase() !== (sessionUsername ?? '').toLowerCase() &&
@@ -165,85 +161,58 @@ export default function FriendsScreen() {
     setSearchQuery('');
     setSearchResults([]);
     setSearchPerformed(false);
+    setSearchFailed(false);
   };
 
-  const onSendRequest = async (user: UserSearchResult) => {
-    if (busyKey) return;
-    setBusyKey(`add:${user.username}`);
-    setToast(null);
+  /** Runs one friend action with a busy key, toasts the outcome, then refreshes quietly. */
+  const runAction = async (
+    key: string,
+    action: () => Promise<boolean>,
+    successMessage: string,
+    failureMessage = t('friends.actionError'),
+  ) => {
+    if (busyKey) return false;
+    setBusyKey(key);
     try {
-      const targetUuid = await FriendService.resolveTargetUuid(user);
-      if (!targetUuid) {
-        setToast(t('friends.requestFailed'));
-        return;
-      }
-      const res = await FriendService.sendRequest(targetUuid);
-      if (!res) {
-        setToast(t('friends.requestFailed'));
-        return;
-      }
-      setSearchStatuses((prev) => ({ ...prev, [user.username]: res.status }));
-      setToast(t('friends.requestSent'));
-      await loadAll();
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const onAccept = async (item: FriendshipItem) => {
-    if (busyKey) return;
-    setBusyKey(`accept:${item.id}`);
-    setToast(null);
-    try {
-      const ok = await FriendService.acceptRequest(item.id);
+      const ok = await action();
       if (!ok) {
-        setToast(t('friends.actionError'));
-        return;
+        toast.error(failureMessage);
+        return false;
       }
-      setToast(t('friends.acceptSuccess'));
-      await loadAll();
+      toast.success(successMessage);
+      await reload('silent');
+      return true;
     } finally {
       setBusyKey(null);
     }
   };
 
-  const onDecline = async (item: FriendshipItem) => {
-    if (busyKey) return;
-    setBusyKey(`decline:${item.id}`);
-    setToast(null);
-    try {
-      const ok = await FriendService.declineRequest(item.id);
-      if (!ok) {
-        setToast(t('friends.actionError'));
-        return;
-      }
-      setToast(t('friends.declineSuccess'));
-      await loadAll();
-    } finally {
-      setBusyKey(null);
-    }
-  };
+  const onSendRequest = (user: UserSearchResult) =>
+    runAction(
+      `add:${user.username}`,
+      async () => {
+        const targetUuid = await FriendService.resolveTargetUuid(user);
+        if (!targetUuid) return false;
+        const res = await FriendService.sendRequest(targetUuid);
+        if (!res) return false;
+        setSearchStatuses((prev) => ({ ...prev, [user.username]: res.status }));
+        return true;
+      },
+      t('friends.requestSent'),
+      t('friends.requestFailed'),
+    );
 
   const onRemove = async (item: FriendshipItem) => {
-    if (busyKey) return;
     if (confirmRemoveUuid !== item.otherUserUuid) {
       setConfirmRemoveUuid(item.otherUserUuid);
       return;
     }
-    setBusyKey(`remove:${item.otherUserUuid}`);
-    setToast(null);
-    try {
-      const ok = await FriendService.removeFriend(item.otherUserUuid);
-      if (!ok) {
-        setToast(t('friends.actionError'));
-        return;
-      }
-      setConfirmRemoveUuid(null);
-      setToast(t('friends.removeSuccess'));
-      await loadAll();
-    } finally {
-      setBusyKey(null);
-    }
+    const ok = await runAction(
+      `remove:${item.otherUserUuid}`,
+      () => FriendService.removeFriend(item.otherUserUuid),
+      t('friends.removeSuccess'),
+    );
+    if (ok) setConfirmRemoveUuid(null);
   };
 
   const openUserProfile = (targetUsername?: string) => {
@@ -251,18 +220,11 @@ export default function FriendsScreen() {
     router.push(`/user/${encodeURIComponent(targetUsername)}` as Href);
   };
 
-  if (isGuest || !isLoggedIn) {
+  if (!signedIn) {
     return (
       <Screen safeArea contentStyle={styles.screen}>
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={() => router.back()}
-        />
-        <AppText variant="bigHeader">{t('friends.title')}</AppText>
-        <View style={[styles.card, { backgroundColor: palette.prim }]}>
+        <ScreenHeader title={t('friends.title')} />
+        <Card style={styles.guestCard}>
           <AppText variant="normalBody" tone="body">
             {t('friends.guestBody')}
           </AppText>
@@ -272,195 +234,168 @@ export default function FriendsScreen() {
             variant="outline"
             onPress={() => router.push('/(auth)/register')}
           />
-        </View>
+        </Card>
       </Screen>
     );
   }
 
   const activeData = tab === 'friends' ? friends : requests;
 
-  return (
-    <Screen safeArea contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-      <AppText variant="bigHeader">{t('friends.title')}</AppText>
-
-      <View style={styles.searchRow}>
-        <View style={styles.searchInput}>
-          <TextField
-            label={t('friends.searchPlaceholder')}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            onSubmitEditing={onSearch}
+  const renderSearchResults = () => {
+    if (!searchPerformed) return null;
+    let body: React.ReactNode;
+    if (searching) {
+      body = <SkeletonList rows={2} />;
+    } else if (searchFailed) {
+      body = <ErrorState compact onRetry={onSearch} />;
+    } else if (searchResults.length === 0) {
+      body = <EmptyState compact icon="person-search" title={t('friends.noSearchResults')} />;
+    } else {
+      body = searchResults.map((user) => {
+        const status = searchStatuses[user.username];
+        const isFriend = status === 'ACCEPTED';
+        const isPending = status === 'PENDING';
+        const buttonLabel = isFriend
+          ? t('friends.alreadyFriends')
+          : isPending
+            ? t('friends.pending')
+            : t('friends.addFriend');
+        return (
+          <ListRow
+            key={user.username}
+            title={`@${user.username}`}
+            subtitle={
+              user.followers !== undefined
+                ? `${user.followers} ${t('profile.followers')}`
+                : undefined
+            }
+            leading={<Avatar uri={profilePictureUrl(user.username)} name={user.username} />}
+            onPress={() => openUserProfile(user.username)}
+            chevron={false}
+            trailing={
+              <Button
+                label={buttonLabel}
+                variant={isFriend || isPending ? 'outline' : 'primary'}
+                size="small"
+                fullWidth={false}
+                disabled={isFriend || isPending}
+                loading={busyKey === `add:${user.username}`}
+                onPress={() => onSendRequest(user)}
+              />
+            }
           />
-        </View>
-        <Button
-          label={t('friends.searchButton')}
-          size="medium"
-          fullWidth={false}
-          loading={searching}
-          onPress={onSearch}
+        );
+      });
+    }
+    return (
+      <View style={styles.section}>
+        <AppText variant="smallBody" tone="body" style={styles.sectionLabel}>
+          {t('friends.searchResultsTitle')}
+        </AppText>
+        {body}
+      </View>
+    );
+  };
+
+  const header = (
+    <View style={styles.header}>
+      <ScreenHeader
+        title={t('friends.title')}
+        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
+      />
+      <View style={styles.searchRow}>
+        <TextField
+          placeholder={t('friends.searchPlaceholder')}
+          accessibilityLabel={t('friends.searchPlaceholder')}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          onSubmitEditing={onSearch}
+          containerStyle={styles.searchField}
         />
         {searchPerformed ? (
-          <Button
-            label={t('friends.clearSearch')}
-            variant="subtle"
-            size="medium"
-            fullWidth={false}
+          <IconButton
+            icon="close"
+            accessibilityLabel={t('friends.clearSearch')}
             onPress={clearSearch}
           />
         ) : null}
+        <IconButton
+          icon="search"
+          filled
+          accessibilityLabel={t('friends.searchButton')}
+          disabled={searching}
+          onPress={onSearch}
+        />
       </View>
+      {renderSearchResults()}
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'friends', label: t('friends.friendsTab', { count: friends.length }) },
+          { key: 'requests', label: t('friends.requestsTab', { count: requests.length }) },
+        ]}
+      />
+    </View>
+  );
 
-      {toast ? (
-        <AppText variant="smallBody" tone="success">
-          {toast}
-        </AppText>
-      ) : null}
+  const renderListState = () => {
+    if (loading) return <SkeletonList rows={4} />;
+    if (failed) {
+      return (
+        <ErrorState
+          message={t('friends.loadError')}
+          retrying={loading}
+          onRetry={() => reload('retry')}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        icon={tab === 'friends' ? 'group' : 'mark-email-unread'}
+        title={tab === 'friends' ? t('friends.noFriends') : t('friends.noRequests')}
+      />
+    );
+  };
 
-      {searchPerformed ? (
-        <View style={[styles.searchBox, { backgroundColor: palette.prim }]}>
-          <AppText variant="mediumHeader">{t('friends.searchResultsTitle')}</AppText>
-          {searching ? (
-            <ActivityIndicator color={palette.header} />
-          ) : searchResults.length === 0 ? (
-            <AppText variant="normalBody" tone="body">
-              {t('friends.noSearchResults')}
-            </AppText>
-          ) : (
-            searchResults.map((user) => {
-              const status = searchStatuses[user.username];
-              const isFriend = status === 'ACCEPTED';
-              const isPending = status === 'PENDING';
-              const buttonLabel = isFriend
-                ? t('friends.alreadyFriends')
-                : isPending
-                  ? t('friends.pending')
-                  : t('friends.addFriend');
-              return (
-                <Pressable
-                  key={user.username}
-                  style={[styles.row, { backgroundColor: palette.scnd }]}
-                  onPress={() => openUserProfile(user.username)}>
-                  <Image
-                    source={{ uri: profilePictureUrl(user.username) }}
-                    style={[styles.avatar, { backgroundColor: palette.prim }]}
-                    contentFit="cover"
-                  />
-                  <View style={styles.rowInfo}>
-                    <AppText variant="bigBody">@{user.username}</AppText>
-                    {user.followers !== undefined ? (
-                      <AppText variant="smallBody" tone="body">
-                        {user.followers} {t('profile.followers')}
-                      </AppText>
-                    ) : null}
-                  </View>
+  return (
+    <Screen safeArea contentStyle={styles.screen}>
+      <FlatList
+        data={loading || failed ? [] : activeData}
+        keyExtractor={(item) => item.id || item.otherUserUuid}
+        contentContainerStyle={styles.list}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={refreshControl}
+        ListHeaderComponent={header}
+        ListEmptyComponent={renderListState()}
+        renderItem={({ item }) => {
+          const label = item.otherUsername
+            ? `@${item.otherUsername}`
+            : item.otherUserUuid.slice(0, 8);
+          const avatarName = item.otherUsername || item.otherUserUuid;
+          const dateStr = formatShortDate(item.createdAt);
+          const confirming = confirmRemoveUuid === item.otherUserUuid;
+
+          return (
+            <ListRow
+              title={label}
+              subtitle={
+                tab === 'requests' && dateStr
+                  ? t('friends.requestedOn', { date: dateStr })
+                  : undefined
+              }
+              leading={<Avatar uri={profilePictureUrl(avatarName)} name={item.otherUsername} />}
+              onPress={() => openUserProfile(item.otherUsername)}
+              chevron={false}
+              trailing={
+                tab === 'friends' ? (
                   <Button
-                    label={buttonLabel}
-                    variant={isFriend || isPending ? 'outline' : 'primary'}
-                    size="small"
-                    fullWidth={false}
-                    disabled={isFriend || isPending}
-                    loading={busyKey === `add:${user.username}`}
-                    onPress={() => onSendRequest(user)}
-                  />
-                </Pressable>
-              );
-            })
-          )}
-        </View>
-      ) : null}
-
-      <View style={[styles.tabs, { backgroundColor: palette.prim }]}>
-        <Pressable
-          onPress={() => setTab('friends')}
-          style={[styles.tab, tab === 'friends' && { backgroundColor: palette.scnd }]}>
-          <AppText variant="smallBody" tone={tab === 'friends' ? 'header' : 'body'}>
-            {t('friends.friendsTab', { count: friends.length })}
-          </AppText>
-        </Pressable>
-        <Pressable
-          onPress={() => setTab('requests')}
-          style={[styles.tab, tab === 'requests' && { backgroundColor: palette.scnd }]}>
-          <AppText variant="smallBody" tone={tab === 'requests' ? 'header' : 'body'}>
-            {t('friends.requestsTab', { count: requests.length })}
-          </AppText>
-        </Pressable>
-      </View>
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={palette.header} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AppText variant="normalBody" tone="body">
-            {error}
-          </AppText>
-          <Button label={t('common.retry')} size="medium" fullWidth={false} onPress={loadAll} />
-        </View>
-      ) : (
-        <FlatList
-          data={activeData}
-          keyExtractor={(item) => item.id || item.otherUserUuid}
-          contentContainerStyle={styles.list}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                void loadAll();
-              }}
-              tintColor={palette.header}
-              colors={[palette.header]}
-            />
-          }
-          ListEmptyComponent={
-            <AppText variant="normalBody" tone="body" style={styles.empty}>
-              {tab === 'friends' ? t('friends.noFriends') : t('friends.noRequests')}
-            </AppText>
-          }
-          renderItem={({ item }) => {
-            const label = item.otherUsername
-              ? `@${item.otherUsername}`
-              : item.otherUserUuid.slice(0, 8);
-            const avatarName = item.otherUsername || item.otherUserUuid;
-            const dateStr = formatShortDate(item.createdAt);
-
-            return (
-              <Pressable
-                style={[styles.row, { backgroundColor: palette.prim }]}
-                onPress={() => openUserProfile(item.otherUsername)}>
-                <Image
-                  source={{ uri: profilePictureUrl(avatarName) }}
-                  style={[styles.avatar, { backgroundColor: palette.scnd }]}
-                  contentFit="cover"
-                />
-                <View style={styles.rowInfo}>
-                  <AppText variant="bigBody">{label}</AppText>
-                  {tab === 'requests' && dateStr ? (
-                    <AppText variant="smallBody" tone="body">
-                      {t('friends.requestedOn', { date: dateStr })}
-                    </AppText>
-                  ) : null}
-                </View>
-
-                {tab === 'friends' ? (
-                  <Button
-                    label={
-                      confirmRemoveUuid === item.otherUserUuid
-                        ? t('friends.removeConfirm')
-                        : t('friends.remove')
-                    }
-                    variant={confirmRemoveUuid === item.otherUserUuid ? 'danger' : 'subtle'}
+                    label={confirming ? t('friends.removeConfirm') : t('friends.remove')}
+                    variant={confirming ? 'danger' : 'subtle'}
                     size="small"
                     fullWidth={false}
                     loading={busyKey === `remove:${item.otherUserUuid}`}
@@ -468,29 +403,38 @@ export default function FriendsScreen() {
                   />
                 ) : (
                   <View style={styles.requestActions}>
+                    <IconButton
+                      icon="close"
+                      accessibilityLabel={t('friends.decline')}
+                      disabled={Boolean(busyKey)}
+                      onPress={() =>
+                        runAction(
+                          `decline:${item.id}`,
+                          () => FriendService.declineRequest(item.id),
+                          t('friends.declineSuccess'),
+                        )
+                      }
+                    />
                     <Button
                       label={t('friends.accept')}
-                      variant="primary"
                       size="small"
                       fullWidth={false}
                       loading={busyKey === `accept:${item.id}`}
-                      onPress={() => onAccept(item)}
-                    />
-                    <Button
-                      label={t('friends.decline')}
-                      variant="subtle"
-                      size="small"
-                      fullWidth={false}
-                      loading={busyKey === `decline:${item.id}`}
-                      onPress={() => onDecline(item)}
+                      onPress={() =>
+                        runAction(
+                          `accept:${item.id}`,
+                          () => FriendService.acceptRequest(item.id),
+                          t('friends.acceptSuccess'),
+                        )
+                      }
                     />
                   </View>
-                )}
-              </Pressable>
-            );
-          }}
-        />
-      )}
+                )
+              }
+            />
+          );
+        }}
+      />
     </Screen>
   );
 }
@@ -498,71 +442,38 @@ export default function FriendsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    gap: Spacing.three,
     paddingBottom: 0,
   },
-  card: {
-    borderRadius: Radius.card,
-    padding: Spacing.four,
+  guestCard: {
     gap: Spacing.three,
+    marginTop: Spacing.three,
+  },
+  header: {
+    gap: Spacing.three,
+    marginBottom: Spacing.three,
   },
   searchRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: Spacing.two,
-  },
-  searchInput: {
-    flex: 1,
-  },
-  searchBox: {
-    borderRadius: Radius.card,
-    padding: Spacing.three,
-    gap: Spacing.two,
-  },
-  tabs: {
-    flexDirection: 'row',
-    borderRadius: Radius.pill,
-    padding: Spacing.one,
+    alignItems: 'center',
     gap: Spacing.one,
   },
-  tab: {
+  searchField: {
     flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
+  section: {
+    gap: Spacing.two,
+  },
+  sectionLabel: {
+    marginLeft: Spacing.one,
   },
   list: {
+    flexGrow: 1,
     paddingBottom: Spacing.six,
     gap: Spacing.two,
   },
-  empty: {
-    textAlign: 'center',
-    paddingTop: Spacing.five,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  rowInfo: {
-    flex: 1,
-    gap: Spacing.half,
-  },
   requestActions: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.one,
   },
 });

@@ -88,18 +88,22 @@ function pageContent(raw: unknown): unknown[] {
 
 export const VideoService = {
   // For You — algorithm IDs + video details
-  async fetchForYou(count = 10): Promise<FeedVideo[]> {
+  /** null = the feed could not be loaded (network/server); [] = nothing to show. */
+  async fetchForYou(count = 10): Promise<FeedVideo[] | null> {
     const ids = await fetchAlgorithmIds(count);
     if (ids.length === 0) {
       // Algorithm down — gateway list fallback
       const raw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=0&size=${count}`);
+      if (raw === null) return null;
       return pageContent(raw)
         .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
         .filter((v) => v.uuid && v.uuid !== 'default_video');
     }
 
     const detailed = await Promise.all(ids.slice(0, count).map((id) => getVideoDetails(id)));
-    return detailed.filter((v): v is FeedVideo => Boolean(v));
+    const found = detailed.filter((v): v is FeedVideo => Boolean(v));
+    // Every detail lookup failing means the video service is down, not an empty feed.
+    return found.length === 0 ? null : found;
   },
 
   async getVideo(videoUuid: string): Promise<FeedVideo | null> {
@@ -111,7 +115,8 @@ export const VideoService = {
     return raw ? parseFeedVideo(raw) : null;
   },
 
-  async fetchFollowing(page = 0, size = 20): Promise<FeedVideo[]> {
+  /** null = could not be loaded; [] = nothing to show. */
+  async fetchFollowing(page = 0, size = 20): Promise<FeedVideo[] | null> {
     const raw = await apiRequest<unknown>(
       `${VIDEO_API_URL}/following?page=${page}&size=${size}`,
     );
@@ -123,6 +128,7 @@ export const VideoService = {
 
     // Safe fallback if /videos/following is unavailable on an older gateway
     const fallbackRaw = await apiRequest<unknown>(`${VIDEO_API_URL}?page=${page}&size=${size}`);
+    if (fallbackRaw === null) return null;
     return pageContent(fallbackRaw)
       .map((item) => parseFeedVideo((item ?? {}) as Record<string, unknown>))
       .filter((v) => v.uuid && v.uuid !== 'default_video');
@@ -136,8 +142,10 @@ export const VideoService = {
     });
   },
 
-  async getComments(videoUuid: string): Promise<VideoComment[]> {
+  /** null = could not be loaded; [] = no comments yet. */
+  async getComments(videoUuid: string): Promise<VideoComment[] | null> {
     const raw = await apiRequest<unknown>(`${COMMENT_API_URL}/video/${videoUuid}?page=0&size=50`);
+    if (raw === null) return null;
     const items = pageContent(raw);
     return items.map((item) => {
       const row = (item ?? {}) as Record<string, unknown>;

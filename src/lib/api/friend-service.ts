@@ -157,8 +157,9 @@ export const FriendService = {
   /**
    * UserController.searchUsers returns 404 when no users match.
    * Treat 404 as an empty result list rather than an error.
+   * null = the search itself failed (network/server).
    */
-  async searchUsers(query: string, page = 0, size = 15): Promise<UserSearchResult[]> {
+  async searchUsers(query: string, page = 0, size = 15): Promise<UserSearchResult[] | null> {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
@@ -172,7 +173,7 @@ export const FriendService = {
       if (response.status === 404) return [];
       if (!response.ok) {
         logger.warn('friends', 'User search failed', { status: response.status });
-        return [];
+        return null;
       }
 
       const data = (await response.json()) as { users?: unknown[] } | unknown[];
@@ -200,7 +201,7 @@ export const FriendService = {
       logger.warn('friends', 'User search network error', {
         error: err instanceof Error ? err.message : 'unknown',
       });
-      return [];
+      return null;
     }
   },
 

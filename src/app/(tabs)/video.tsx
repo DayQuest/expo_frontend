@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
-  Pressable,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -16,27 +14,38 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Sheet } from '@/components/ui/sheet';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
+import { useToast } from '@/components/ui/toast';
+import { Touchable } from '@/components/ui/touchable';
 import { FeedItem } from '@/components/video/feed-item';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, VideoOverlay } from '@/constants/theme';
 import { BlockService } from '@/lib/api/block-service';
 import { ReportService } from '@/lib/api/report-service';
+import { profilePictureUrl } from '@/lib/api/user-service';
 import { VideoService, type VideoComment } from '@/lib/api/video-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { AuthService } from '@/lib/auth/auth-service';
+import { haptic } from '@/lib/haptics';
 import { useI18n } from '@/lib/i18n';
 import type { FeedVideo } from '@/lib/models/video';
 
 type FeedTab = 'foryou' | 'following';
 
+function fetchTab(tab: FeedTab): Promise<FeedVideo[] | null> {
+  return tab === 'foryou' ? VideoService.fetchForYou(10) : VideoService.fetchFollowing();
+}
+
 export default function VideoScreen() {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { isGuest, requireAuth } = useAuth();
-  const { palette } = useTheme();
   const { t } = useI18n();
+  const toast = useToast();
 
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const pageHeight = Math.max(1, measuredHeight || windowHeight - insets.top);
@@ -52,14 +61,16 @@ export default function VideoScreen() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState(!(tab === 'following' && isGuest));
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<VideoComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentsFailed, setCommentsFailed] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
-  const [commentBlockBusy, setCommentBlockBusy] = useState<string | null>(null);
+  const [blockTarget, setBlockTarget] = useState<VideoComment | null>(null);
+  const [blockBusy, setBlockBusy] = useState(false);
   const [commentReportTarget, setCommentReportTarget] = useState<VideoComment | null>(null);
   const [commentReportReason, setCommentReportReason] = useState('');
   const [commentReportBusy, setCommentReportBusy] = useState(false);
@@ -68,7 +79,6 @@ export default function VideoScreen() {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (isGuest) {
@@ -91,7 +101,7 @@ export default function VideoScreen() {
     setActiveIndex(0);
     setVideos([]);
     setLoading(!(tab === 'following' && isGuest));
-    setError(null);
+    setLoadFailed(false);
   }
 
   const loadFeed = useCallback(
@@ -107,40 +117,30 @@ export default function VideoScreen() {
         if (loadingMoreRef.current) return;
         loadingMoreRef.current = true;
         setLoadingMore(true);
+      } else {
+        // Retry: show the loading state right away so the tap visibly does something.
+        setLoading(true);
+        setLoadFailed(false);
       }
 
       try {
-        const batch =
-          nextTab === 'foryou'
-            ? await VideoService.fetchForYou(10)
-            : await VideoService.fetchFollowing();
-
-        if (!append && batch.length === 0) {
-          setError(
-            nextTab === 'foryou'
-              ? t('video.emptyForYou')
-              : t('video.emptyFollowing'),
-          );
+        const batch = await fetchTab(nextTab);
+        if (batch === null) {
+          if (!append) setLoadFailed(true);
+          return;
         }
-
         setVideos((prev) => {
           if (!append) return batch;
           const seen = new Set(prev.map((v) => v.uuid));
-          const merged = [...prev];
-          for (const item of batch) {
-            if (!seen.has(item.uuid)) merged.push(item);
-          }
-          return merged;
+          return [...prev, ...batch.filter((item) => !seen.has(item.uuid))];
         });
-      } catch {
-        if (!append) setError(t('video.loadError'));
       } finally {
         setLoading(false);
         setLoadingMore(false);
         loadingMoreRef.current = false;
       }
     },
-    [isGuest, t],
+    [isGuest],
   );
 
   useEffect(() => {
@@ -151,21 +151,10 @@ export default function VideoScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const batch =
-          tab === 'foryou'
-            ? await VideoService.fetchForYou(10)
-            : await VideoService.fetchFollowing();
+        const batch = await fetchTab(tab);
         if (cancelled) return;
-        if (batch.length === 0) {
-          setError(
-            tab === 'foryou'
-              ? t('video.emptyForYou')
-              : t('video.emptyFollowing'),
-          );
-        }
-        setVideos(batch);
-      } catch {
-        if (!cancelled) setError(t('video.loadError'));
+        if (batch === null) setLoadFailed(true);
+        else setVideos(batch);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -173,7 +162,7 @@ export default function VideoScreen() {
     return () => {
       cancelled = true;
     };
-  }, [isGuest, tab, t]);
+  }, [isGuest, tab]);
 
   const current = videos[activeIndex];
 
@@ -181,73 +170,55 @@ export default function VideoScreen() {
     setVideos((prev) => prev.map((v) => (v.uuid === uuid ? updater(v) : v)));
   };
 
-  const onToggleLike = async (video: FeedVideo) => {
+  const vote = async (video: FeedVideo, kind: 'like' | 'dislike') => {
     if (!requireAuth(t('guest.reasonVoteVideo'))) return;
-    const liked = video.liked;
-    const disliked = video.disliked;
-    const upvotes = video.upvotes;
-    const downvotes = video.downvotes;
-    const action = liked ? 'unlike' : 'like';
+    const { liked, disliked, upvotes, downvotes } = video;
+    haptic('light');
 
-    updateVideo(video.uuid, (v) => ({
-      ...v,
-      liked: !liked,
-      upvotes: liked ? Math.max(0, upvotes - 1) : upvotes + 1,
-      disliked: liked ? disliked : false,
-      downvotes: !liked && disliked ? Math.max(0, downvotes - 1) : downvotes,
-    }));
-
-    const ok = await VideoService.vote(video.uuid, action);
-    if (!ok) {
+    if (kind === 'like') {
       updateVideo(video.uuid, (v) => ({
         ...v,
-        liked,
-        disliked,
-        upvotes,
-        downvotes,
+        liked: !liked,
+        upvotes: liked ? Math.max(0, upvotes - 1) : upvotes + 1,
+        disliked: liked ? disliked : false,
+        downvotes: !liked && disliked ? Math.max(0, downvotes - 1) : downvotes,
       }));
-      setToast(t('video.voteError'));
+    } else {
+      updateVideo(video.uuid, (v) => ({
+        ...v,
+        disliked: !disliked,
+        downvotes: disliked ? Math.max(0, downvotes - 1) : downvotes + 1,
+        liked: disliked ? liked : false,
+        upvotes: !disliked && liked ? Math.max(0, upvotes - 1) : upvotes,
+      }));
+    }
+
+    const action =
+      kind === 'like' ? (liked ? 'unlike' : 'like') : disliked ? 'undislike' : 'dislike';
+    const ok = await VideoService.vote(video.uuid, action);
+    if (!ok) {
+      updateVideo(video.uuid, (v) => ({ ...v, liked, disliked, upvotes, downvotes }));
+      toast.error(t('video.voteError'));
     }
   };
 
-  const onToggleDislike = async (video: FeedVideo) => {
-    if (!requireAuth(t('guest.reasonVoteVideo'))) return;
-    const liked = video.liked;
-    const disliked = video.disliked;
-    const upvotes = video.upvotes;
-    const downvotes = video.downvotes;
-    const action = disliked ? 'undislike' : 'dislike';
-
-    updateVideo(video.uuid, (v) => ({
-      ...v,
-      disliked: !disliked,
-      downvotes: disliked ? Math.max(0, downvotes - 1) : downvotes + 1,
-      liked: disliked ? liked : false,
-      upvotes: !disliked && liked ? Math.max(0, upvotes - 1) : upvotes,
-    }));
-
-    const ok = await VideoService.vote(video.uuid, action);
-    if (!ok) {
-      updateVideo(video.uuid, (v) => ({
-        ...v,
-        liked,
-        disliked,
-        upvotes,
-        downvotes,
-      }));
-      setToast(t('video.voteError'));
-    }
-  };
-
-  const openComments = async (video: FeedVideo) => {
-    setCommentsOpen(true);
+  const loadComments = async (videoUuid: string) => {
     setCommentsLoading(true);
-    setCommentText('');
+    setCommentsFailed(false);
     try {
-      setComments(await VideoService.getComments(video.uuid));
+      const list = await VideoService.getComments(videoUuid);
+      if (list === null) setCommentsFailed(true);
+      else setComments(list);
     } finally {
       setCommentsLoading(false);
     }
+  };
+
+  const openComments = (video: FeedVideo) => {
+    setCommentsOpen(true);
+    setComments([]);
+    setCommentText('');
+    void loadComments(video.uuid);
   };
 
   const submitComment = async () => {
@@ -257,11 +228,11 @@ export default function VideoScreen() {
     try {
       const ok = await VideoService.postComment(current.uuid, commentText.trim());
       if (!ok) {
-        setToast(t('video.commentError'));
+        toast.error(t('video.commentError'));
         return;
       }
       setCommentText('');
-      setComments(await VideoService.getComments(current.uuid));
+      await loadComments(current.uuid);
     } finally {
       setPostingComment(false);
     }
@@ -273,32 +244,34 @@ export default function VideoScreen() {
     setReportLoading(true);
     try {
       const ok = await VideoService.reportVideo(current.uuid, reportReason.trim());
-      setReportOpen(false);
-      setReportReason('');
-      setToast(ok ? t('video.reportSuccess') : t('video.reportError'));
+      if (ok) {
+        setReportOpen(false);
+        setReportReason('');
+        toast.success(t('video.reportSuccess'));
+      } else {
+        // Keep the sheet open with the typed reason so the user can retry.
+        toast.error(t('video.reportError'));
+      }
     } finally {
       setReportLoading(false);
     }
   };
 
-  const blockCommentAuthor = async (comment: VideoComment) => {
-    if (!requireAuth(t('guest.reasonComment'))) return;
-    const targetUuid = comment.userUuid ? String(comment.userUuid) : '';
-    if (!targetUuid || targetUuid === myUuid || commentBlockBusy) return;
-    setCommentBlockBusy(targetUuid);
+  const confirmBlock = async () => {
+    const targetUuid = blockTarget?.userUuid ? String(blockTarget.userUuid) : '';
+    if (!targetUuid || targetUuid === myUuid || blockBusy) return;
+    setBlockBusy(true);
     try {
       const ok = await BlockService.block(targetUuid);
       if (!ok) {
-        setToast(t('video.commentBlockError'));
+        toast.error(t('video.commentBlockError'));
         return;
       }
+      setBlockTarget(null);
       setComments((prev) => prev.filter((entry) => String(entry.userUuid ?? '') !== targetUuid));
-      if (current) {
-        setComments(await VideoService.getComments(current.uuid));
-      }
-      setToast(t('video.commentBlocked'));
+      toast.success(t('video.commentBlocked'));
     } finally {
-      setCommentBlockBusy(null);
+      setBlockBusy(false);
     }
   };
 
@@ -309,10 +282,12 @@ export default function VideoScreen() {
     setCommentReportBusy(true);
     try {
       const ok = await ReportService.reportComment(commentId, commentReportReason.trim());
-      setToast(ok ? t('video.commentReported') : t('video.commentReportError'));
       if (ok) {
         setCommentReportTarget(null);
         setCommentReportReason('');
+        toast.success(t('video.commentReported'));
+      } else {
+        toast.error(t('video.commentReportError'));
       }
     } finally {
       setCommentReportBusy(false);
@@ -332,39 +307,14 @@ export default function VideoScreen() {
     }
   };
 
-  return (
-    <View style={styles.root} onLayout={onRootLayout}>
-      <View style={[styles.tabs, { paddingTop: insets.top + Spacing.one }]}>
-        <Pressable onPress={() => setTab('foryou')} style={styles.tabBtn}>
-          <AppText
-            variant="smallBody"
-            style={{ color: tab === 'foryou' ? '#FFFFFF' : 'rgba(255,255,255,0.65)' }}>
-            {t('video.tabForYou')}
-          </AppText>
-        </Pressable>
-        <Pressable onPress={() => setTab('following')} style={styles.tabBtn}>
-          <AppText
-            variant="smallBody"
-            style={{ color: tab === 'following' ? '#FFFFFF' : 'rgba(255,255,255,0.65)' }}>
-            {t('video.tabFollowing')}
-          </AppText>
-        </Pressable>
-      </View>
-
-      {toast ? (
-        <Pressable
-          style={[styles.toast, { backgroundColor: palette.prim }]}
-          onPress={() => setToast(null)}>
-          <AppText variant="smallBody">{toast}</AppText>
-        </Pressable>
-      ) : null}
-
-      {tab === 'following' && isGuest ? (
+  const renderBody = () => {
+    if (tab === 'following' && isGuest) {
+      return (
         <View style={styles.center}>
-          <AppText variant="mediumHeader" style={styles.whiteText}>
+          <AppText variant="mediumHeader" style={[styles.centerText, styles.overlayText]}>
             {t('guest.followingTitle')}
           </AppText>
-          <AppText variant="normalBody" style={[styles.centerText, styles.mutedWhiteText]}>
+          <AppText variant="normalBody" style={[styles.centerText, styles.overlayMuted]}>
             {t('guest.followingBody')}
           </AppText>
           <Button
@@ -374,254 +324,315 @@ export default function VideoScreen() {
             onPress={() => router.push('/(auth)/login')}
           />
         </View>
-      ) : loading && videos.length === 0 ? (
+      );
+    }
+    if (loading && videos.length === 0) {
+      return (
         <View style={styles.center}>
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={VideoOverlay.text} />
         </View>
-      ) : error && videos.length === 0 ? (
+      );
+    }
+    if (loadFailed && videos.length === 0) {
+      return (
         <View style={styles.center}>
-          <AppText variant="normalBody" style={[styles.centerText, styles.mutedWhiteText]}>
-            {error}
+          <AppText variant="normalBody" style={[styles.centerText, styles.overlayMuted]}>
+            {t('video.loadError')}
           </AppText>
           <Button
             label={t('common.retry')}
+            icon="refresh"
             size="medium"
             fullWidth={false}
             onPress={() => loadFeed(tab, false)}
           />
         </View>
-      ) : (
-        <FlatList
-          data={videos}
-          keyExtractor={(item, index) => `${item.uuid}-${index}`}
-          pagingEnabled
-          showsVerticalScrollIndicator={false}
-          snapToInterval={pageHeight}
-          decelerationRate="fast"
-          getItemLayout={(_, index) => ({
-            length: pageHeight,
-            offset: pageHeight * index,
-            index,
-          })}
-          onMomentumScrollEnd={onScrollEnd}
-          onViewableItemsChanged={onViewableItemsChanged}
-          viewabilityConfig={{ itemVisiblePercentThreshold: 80 }}
-          onEndReached={() => {
-            if (tab === 'foryou') loadFeed('foryou', true);
-          }}
-          onEndReachedThreshold={0.6}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={{ height: 40 }}>
-                <ActivityIndicator color="#FFFFFF" />
+      );
+    }
+    if (videos.length === 0) {
+      return (
+        <View style={styles.center}>
+          <AppText variant="normalBody" style={[styles.centerText, styles.overlayMuted]}>
+            {tab === 'foryou' ? t('video.emptyForYou') : t('video.emptyFollowing')}
+          </AppText>
+          <Button
+            label={t('common.refresh')}
+            icon="refresh"
+            variant="outline"
+            size="medium"
+            fullWidth={false}
+            onPress={() => loadFeed(tab, false)}
+          />
+        </View>
+      );
+    }
+    return (
+      <FlatList
+        data={videos}
+        keyExtractor={(item, index) => `${item.uuid}-${index}`}
+        pagingEnabled
+        showsVerticalScrollIndicator={false}
+        snapToInterval={pageHeight}
+        decelerationRate="fast"
+        getItemLayout={(_, index) => ({
+          length: pageHeight,
+          offset: pageHeight * index,
+          index,
+        })}
+        onMomentumScrollEnd={onScrollEnd}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={{ itemVisiblePercentThreshold: 80 }}
+        onEndReached={() => {
+          if (tab === 'foryou') loadFeed('foryou', true);
+        }}
+        onEndReachedThreshold={0.6}
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.footer}>
+              <ActivityIndicator color={VideoOverlay.text} />
+            </View>
+          ) : null
+        }
+        renderItem={({ item, index }) => (
+          <FeedItem
+            video={item}
+            height={pageHeight}
+            active={index === activeIndex}
+            shouldMountPlayer={Math.abs(index - activeIndex) <= 1}
+            onToggleLike={() => vote(item, 'like')}
+            onToggleDislike={() => vote(item, 'dislike')}
+            onOpenComments={() => openComments(item)}
+            onOpenReport={() => {
+              if (!requireAuth(t('guest.reasonReportVideo'))) return;
+              setReportReason('');
+              setReportOpen(true);
+            }}
+            onOpenProfile={() => {
+              if (!item.username) return;
+              router.push(`/user/${encodeURIComponent(item.username)}` as Href);
+            }}
+            onToast={toast.show}
+          />
+        )}
+      />
+    );
+  };
+
+  const renderComments = () => {
+    if (commentsLoading && comments.length === 0) {
+      return (
+        <View style={styles.commentSkeleton}>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={styles.commentRow}>
+              <Skeleton width={32} height={32} radius={16} />
+              <View style={styles.commentBody}>
+                <Skeleton width="30%" height={12} />
+                <Skeleton width="80%" height={14} />
               </View>
-            ) : null
-          }
-          renderItem={({ item, index }) => (
-            <FeedItem
-              video={item}
-              height={pageHeight}
-              active={index === activeIndex}
-              shouldMountPlayer={Math.abs(index - activeIndex) <= 1}
-              onToggleLike={() => onToggleLike(item)}
-              onToggleDislike={() => onToggleDislike(item)}
-              onOpenComments={() => openComments(item)}
-              onOpenReport={() => {
-                if (!requireAuth(t('guest.reasonReportVideo'))) return;
-                setReportReason('');
-                setReportOpen(true);
-              }}
-              onOpenProfile={() => {
-                if (!item.username) return;
-                router.push(`/user/${encodeURIComponent(item.username)}` as Href);
-              }}
-              onToast={setToast}
-            />
-          )}
+            </View>
+          ))}
+        </View>
+      );
+    }
+    if (commentsFailed) {
+      return (
+        <ErrorState
+          compact
+          retrying={commentsLoading}
+          onRetry={() => current && loadComments(current.uuid)}
         />
-      )}
-
-      <Modal
-        visible={commentsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCommentsOpen(false)}>
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-          onPress={() => setCommentsOpen(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            <AppText variant="mediumHeader">
-              {t('video.commentsTitle', { count: comments.length })}
-            </AppText>
-            {commentsLoading ? (
-              <ActivityIndicator color={palette.header} />
-            ) : comments.length === 0 ? (
-              <AppText variant="normalBody" tone="body">
-                {t('video.noComments')}
+      );
+    }
+    if (comments.length === 0) {
+      return <EmptyState compact icon="chat-bubble-outline" title={t('video.noComments')} />;
+    }
+    return comments.map((item, i) => {
+      const authorUuid = item.userUuid ? String(item.userUuid) : '';
+      const canAct = Boolean(authorUuid) && authorUuid !== myUuid && !isGuest;
+      const canReport = canAct && Boolean(item.id);
+      const name = item.username ?? t('common.unknown');
+      return (
+        <View key={item.id ? String(item.id) : `c-${i}`} style={styles.commentRow}>
+          <Avatar
+            size={32}
+            name={item.username}
+            uri={item.username ? profilePictureUrl(item.username) : null}
+          />
+          <View style={styles.commentBody}>
+            <View style={styles.commentHeader}>
+              <AppText variant="smallBody" style={styles.commentAuthor} numberOfLines={1}>
+                @{name}
               </AppText>
-            ) : (
-              <FlatList
-                data={comments}
-                keyExtractor={(_, i) => `c-${i}`}
-                style={styles.commentList}
-                renderItem={({ item }) => {
-                  const authorUuid = item.userUuid ? String(item.userUuid) : '';
-                  const canAct = Boolean(authorUuid) && authorUuid !== myUuid && !isGuest;
-                  const canReport = canAct && Boolean(item.id);
-                  return (
-                    <View style={styles.commentRow}>
-                      <View style={styles.commentHeader}>
-                        <AppText variant="smallBody">
-                          @{item.username ?? t('common.unknown')}
-                        </AppText>
-                        {canAct ? (
-                          <View style={styles.commentActions}>
-                            {canReport ? (
-                              <Pressable
-                                onPress={() => {
-                                  setCommentReportTarget(item);
-                                  setCommentReportReason('');
-                                }}
-                                hitSlop={8}>
-                                <AppText variant="smallBody" tone="body">
-                                  {t('video.reportComment')}
-                                </AppText>
-                              </Pressable>
-                            ) : null}
-                            <Pressable
-                              onPress={() => void blockCommentAuthor(item)}
-                              disabled={commentBlockBusy === authorUuid}
-                              hitSlop={8}>
-                              <AppText
-                                variant="smallBody"
-                                tone="danger"
-                                style={commentBlockBusy === authorUuid ? styles.commentBlockBusy : undefined}>
-                                {t('video.blockCommentAuthor')}
-                              </AppText>
-                            </Pressable>
-                          </View>
-                        ) : null}
-                      </View>
-                      <AppText variant="normalBody" tone="body">
-                        {item.content ?? ''}
+              {canAct ? (
+                <View style={styles.commentActions}>
+                  {canReport ? (
+                    <Touchable
+                      onPress={() => {
+                        setCommentReportTarget(item);
+                        setCommentReportReason('');
+                      }}
+                      style={styles.commentAction}>
+                      <AppText variant="smallBody" tone="body">
+                        {t('video.reportComment')}
                       </AppText>
-                    </View>
-                  );
-                }}
-              />
-            )}
-            {isGuest ? (
-              <Button
-                label={t('guest.reasonComment')}
-                size="medium"
-                variant="outline"
-                onPress={() => {
-                  setCommentsOpen(false);
-                  requireAuth(t('guest.reasonComment'));
-                }}
-              />
-            ) : (
-              <>
-                <TextField
-                  label={t('video.addCommentLabel')}
-                  value={commentText}
-                  onChangeText={setCommentText}
-                  editable={!postingComment}
-                  onSubmitEditing={submitComment}
-                />
-                <Button
-                  label={t('common.send')}
-                  size="medium"
-                  loading={postingComment}
-                  disabled={!commentText.trim()}
-                  onPress={submitComment}
-                />
-              </>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
-        visible={Boolean(commentReportTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => !commentReportBusy && setCommentReportTarget(null)}>
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-          onPress={() => !commentReportBusy && setCommentReportTarget(null)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            <AppText variant="mediumHeader">
-              {t('video.commentReportTitle', {
-                username: commentReportTarget?.username ?? t('common.unknown'),
-              })}
+                    </Touchable>
+                  ) : null}
+                  <Touchable onPress={() => setBlockTarget(item)} style={styles.commentAction}>
+                    <AppText variant="smallBody" tone="danger">
+                      {t('video.blockCommentAuthor')}
+                    </AppText>
+                  </Touchable>
+                </View>
+              ) : null}
+            </View>
+            <AppText variant="normalBody" tone="body">
+              {item.content ?? ''}
             </AppText>
-            <TextField
-              label={t('video.commentReportReasonLabel')}
-              value={commentReportReason}
-              onChangeText={setCommentReportReason}
-              editable={!commentReportBusy}
-              multiline
-              style={styles.reportInput}
-            />
-            <Button
-              label={t('video.submitCommentReport')}
-              variant="danger"
-              loading={commentReportBusy}
-              disabled={!commentReportReason.trim()}
-              onPress={submitCommentReport}
-            />
-            <Button
-              label={t('common.cancel')}
-              variant="subtle"
-              size="medium"
-              disabled={commentReportBusy}
-              onPress={() => setCommentReportTarget(null)}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+          </View>
+        </View>
+      );
+    });
+  };
 
-      <Modal
-        visible={reportOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setReportOpen(false)}>
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: palette.backdrop }]}
-          onPress={() => setReportOpen(false)}>
-          <Pressable
-            style={[styles.sheet, { backgroundColor: palette.prim }]}
-            onPress={(e) => e.stopPropagation()}>
-            <AppText variant="mediumHeader">{t('video.reportTitle')}</AppText>
+  return (
+    <View style={styles.root} onLayout={onRootLayout}>
+      <View style={[styles.tabs, { paddingTop: insets.top }]} pointerEvents="box-none">
+        <SegmentedControl
+          variant="overlay"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'foryou', label: t('video.tabForYou') },
+            { key: 'following', label: t('video.tabFollowing') },
+          ]}
+        />
+      </View>
+
+      {renderBody()}
+
+      <Sheet
+        visible={commentsOpen}
+        onClose={() => setCommentsOpen(false)}
+        title={t('video.commentsTitle', { count: comments.length })}>
+        <View style={styles.commentList}>{renderComments()}</View>
+        {isGuest ? (
+          <Button
+            label={t('guest.reasonComment')}
+            size="medium"
+            variant="outline"
+            onPress={() => {
+              setCommentsOpen(false);
+              requireAuth(t('guest.reasonComment'));
+            }}
+          />
+        ) : (
+          <View style={styles.composer}>
             <TextField
-              label={t('video.reportReasonLabel')}
-              value={reportReason}
-              onChangeText={setReportReason}
-              editable={!reportLoading}
-              multiline
-              style={styles.reportInput}
+              placeholder={t('video.addCommentLabel')}
+              accessibilityLabel={t('video.addCommentLabel')}
+              value={commentText}
+              onChangeText={setCommentText}
+              editable={!postingComment}
+              onSubmitEditing={submitComment}
+              returnKeyType="send"
+              containerStyle={styles.composerField}
             />
             <Button
-              label={t('video.submitReport')}
-              variant="danger"
-              loading={reportLoading}
-              disabled={!reportReason.trim()}
-              onPress={submitReport}
-            />
-            <Button
-              label={t('common.cancel')}
-              variant="outline"
+              label={t('common.send')}
               size="medium"
-              onPress={() => setReportOpen(false)}
+              icon="send"
+              fullWidth={false}
+              loading={postingComment}
+              disabled={!commentText.trim()}
+              onPress={submitComment}
             />
-          </Pressable>
-        </Pressable>
-      </Modal>
+          </View>
+        )}
+      </Sheet>
+
+      <Sheet
+        visible={Boolean(blockTarget)}
+        onClose={() => !blockBusy && setBlockTarget(null)}
+        dismissible={!blockBusy}
+        placement="center"
+        title={t('profile.blockConfirmTitle', {
+          username: blockTarget?.username ?? t('common.unknown'),
+        })}
+        description={t('profile.blockConfirmBody')}>
+        <Button
+          label={t('video.blockCommentAuthor')}
+          variant="danger"
+          loading={blockBusy}
+          onPress={confirmBlock}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={blockBusy}
+          onPress={() => setBlockTarget(null)}
+        />
+      </Sheet>
+
+      <Sheet
+        visible={Boolean(commentReportTarget)}
+        onClose={() => !commentReportBusy && setCommentReportTarget(null)}
+        dismissible={!commentReportBusy}
+        title={t('video.commentReportTitle', {
+          username: commentReportTarget?.username ?? t('common.unknown'),
+        })}>
+        <TextField
+          label={t('video.commentReportReasonLabel')}
+          value={commentReportReason}
+          onChangeText={setCommentReportReason}
+          editable={!commentReportBusy}
+          multiline
+          style={styles.reportInput}
+        />
+        <Button
+          label={t('video.submitCommentReport')}
+          variant="danger"
+          loading={commentReportBusy}
+          disabled={!commentReportReason.trim()}
+          onPress={submitCommentReport}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={commentReportBusy}
+          onPress={() => setCommentReportTarget(null)}
+        />
+      </Sheet>
+
+      <Sheet
+        visible={reportOpen}
+        onClose={() => !reportLoading && setReportOpen(false)}
+        dismissible={!reportLoading}
+        title={t('video.reportTitle')}>
+        <TextField
+          label={t('video.reportReasonLabel')}
+          value={reportReason}
+          onChangeText={setReportReason}
+          editable={!reportLoading}
+          multiline
+          style={styles.reportInput}
+        />
+        <Button
+          label={t('video.submitReport')}
+          variant="danger"
+          loading={reportLoading}
+          disabled={!reportReason.trim()}
+          onPress={submitReport}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="subtle"
+          size="medium"
+          disabled={reportLoading}
+          onPress={() => setReportOpen(false)}
+        />
+      </Sheet>
     </View>
   );
 }
@@ -629,7 +640,7 @@ export default function VideoScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: VideoOverlay.background,
   },
   tabs: {
     position: 'absolute',
@@ -637,14 +648,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 10,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: Spacing.four,
-    paddingBottom: Spacing.two,
-  },
-  tabBtn: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    alignItems: 'center',
   },
   center: {
     flex: 1,
@@ -656,38 +660,30 @@ const styles = StyleSheet.create({
   centerText: {
     textAlign: 'center',
   },
-  whiteText: {
-    color: '#FFFFFF',
+  overlayText: {
+    color: VideoOverlay.text,
   },
-  mutedWhiteText: {
-    color: 'rgba(255,255,255,0.75)',
+  overlayMuted: {
+    color: VideoOverlay.textMuted,
   },
-  toast: {
-    position: 'absolute',
-    top: 80,
-    alignSelf: 'center',
-    zIndex: 20,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    borderTopLeftRadius: Radius.sheet,
-    borderTopRightRadius: Radius.sheet,
-    padding: Spacing.four,
-    gap: Spacing.three,
-    maxHeight: '70%',
+  footer: {
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   commentList: {
-    maxHeight: 260,
+    gap: Spacing.three,
+  },
+  commentSkeleton: {
+    gap: Spacing.three,
   },
   commentRow: {
+    flexDirection: 'row',
+    gap: Spacing.two + Spacing.one,
+  },
+  commentBody: {
+    flex: 1,
     gap: Spacing.one,
-    marginBottom: Spacing.three,
   },
   commentHeader: {
     flexDirection: 'row',
@@ -695,13 +691,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
+  commentAuthor: {
+    flexShrink: 1,
+  },
   commentActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  commentAction: {
+    minHeight: 32,
+    justifyContent: 'center',
+  },
+  composer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
   },
-  commentBlockBusy: {
-    opacity: 0.5,
+  composerField: {
+    flex: 1,
   },
   reportInput: {
     minHeight: 80,

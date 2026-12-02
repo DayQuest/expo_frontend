@@ -139,20 +139,24 @@ export const UserService = {
   },
 
   // Follower list (gateway returns FollowUserDTO[]; tolerate plain UUID strings)
-  async listFollowers(userUuid: string, page = 0, size = 20): Promise<FollowUserItem[]> {
+  /** null = could not be loaded; [] = empty list. */
+  async listFollowers(userUuid: string, page = 0, size = 20): Promise<FollowUserItem[] | null> {
     if (!userUuid) return [];
     const raw = await apiRequest<unknown>(
       `${USER_API_URL}/${userUuid}/followers?page=${page}&size=${size}`,
     );
+    if (raw === null) return null;
     return parseFollowList(raw);
   },
 
   // Following list (gateway returns FollowUserDTO[]; tolerate plain UUID strings)
-  async listFollowing(userUuid: string, page = 0, size = 20): Promise<FollowUserItem[]> {
+  /** null = could not be loaded; [] = empty list. */
+  async listFollowing(userUuid: string, page = 0, size = 20): Promise<FollowUserItem[] | null> {
     if (!userUuid) return [];
     const raw = await apiRequest<unknown>(
       `${USER_API_URL}/${userUuid}/following?page=${page}&size=${size}`,
     );
+    if (raw === null) return null;
     return parseFollowList(raw);
   },
 

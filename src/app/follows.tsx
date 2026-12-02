@@ -1,17 +1,16 @@
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
 
-import { AppText } from '@/components/ui/app-text';
+import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { ListRow } from '@/components/ui/list-row';
+import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { EmptyState, ErrorState, Skeleton, SkeletonList } from '@/components/ui/state-view';
+import { useToast } from '@/components/ui/toast';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { BlockService } from '@/lib/api/block-service';
@@ -36,6 +35,7 @@ const PAGE_SIZE = 20;
 export default function FollowsScreen() {
   const { palette } = useTheme();
   const { t } = useI18n();
+  const { isGuest } = useAuth();
   const params = useLocalSearchParams<{
     uuid?: string;
     username?: string;
@@ -51,8 +51,10 @@ export default function FollowsScreen() {
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [selfUuid, setSelfUuid] = useState<string | null>(null);
   const [listTab, setListTab] = useState(tab);
   if (tab !== listTab) {
     setListTab(tab);
@@ -60,71 +62,92 @@ export default function FollowsScreen() {
     setPage(0);
     setHasMore(true);
     setLoading(true);
-    setError(null);
+    setFailed(false);
   }
 
-  const load = useCallback(
-    async (nextTab: TabKey, nextPage: number, append: boolean) => {
-      if (!uuid) {
-        await Promise.resolve();
-        setError(t('follows.missingUser'));
-        setLoading(false);
-        return;
-      }
-      if (append) setLoadingMore(true);
+  // Resolve "who am I" once for all rows instead of once per row.
+  useEffect(() => {
+    if (isGuest) return;
+    let active = true;
+    AuthService.getUserUUID().then((id) => {
+      if (active) setSelfUuid(id ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isGuest]);
 
-      try {
-        const [batch, hidden] = await Promise.all([
-          nextTab === 'followers'
-            ? UserService.listFollowers(uuid, nextPage, PAGE_SIZE)
-            : UserService.listFollowing(uuid, nextPage, PAGE_SIZE),
-          BlockService.getHiddenIds(),
-        ]);
-        const visible = batch.filter((entry) => !hidden.has(entry.uuid));
-
-        setHasMore(batch.length >= PAGE_SIZE);
-        setPage(nextPage);
-        setItems((prev) => {
-          if (!append) return visible;
-          const seen = new Set(prev.map((entry) => entry.uuid));
-          return [...prev, ...visible.filter((entry) => !seen.has(entry.uuid))];
-        });
-      } catch {
-        if (!append) setError(t('follows.loadError'));
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
+  const fetchPage = useCallback(
+    async (nextTab: TabKey, nextPage: number) => {
+      const [batch, hidden] = await Promise.all([
+        nextTab === 'followers'
+          ? UserService.listFollowers(uuid, nextPage, PAGE_SIZE)
+          : UserService.listFollowing(uuid, nextPage, PAGE_SIZE),
+        BlockService.getHiddenIds(),
+      ]);
+      if (batch === null) return null;
+      return {
+        visible: batch.filter((entry) => !hidden.has(entry.uuid)),
+        hasMore: batch.length >= PAGE_SIZE,
+      };
     },
-    [t, uuid],
+    [uuid],
   );
 
+  const reload = useCallback(
+    async (mode: 'retry' | 'refresh') => {
+      if (!uuid) return;
+      if (mode === 'retry') setLoading(true);
+      else setRefreshing(true);
+      setFailed(false);
+      try {
+        const result = await fetchPage(tab, 0);
+        if (result === null) {
+          setFailed(true);
+          return;
+        }
+        setItems(result.visible);
+        setHasMore(result.hasMore);
+        setPage(0);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [fetchPage, tab, uuid],
+  );
+
+  const loadMore = async () => {
+    if (!hasMore || loadingMore || loading || !uuid) return;
+    setLoadingMore(true);
+    try {
+      const result = await fetchPage(tab, page + 1);
+      if (result === null) return; // keep what we have; the next scroll retries
+      setHasMore(result.hasMore);
+      setPage(page + 1);
+      setItems((prev) => {
+        const seen = new Set(prev.map((entry) => entry.uuid));
+        return [...prev, ...result.visible.filter((entry) => !seen.has(entry.uuid))];
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   useEffect(() => {
+    if (!uuid) return; // renderBody shows "missing user" before checking loading
     let cancelled = false;
     (async () => {
-      if (!uuid) {
-        await Promise.resolve();
-        if (!cancelled) {
-          setError(t('follows.missingUser'));
-          setLoading(false);
-        }
-        return;
-      }
-
       try {
-        const [batch, hidden] = await Promise.all([
-          tab === 'followers'
-            ? UserService.listFollowers(uuid, 0, PAGE_SIZE)
-            : UserService.listFollowing(uuid, 0, PAGE_SIZE),
-          BlockService.getHiddenIds(),
-        ]);
+        const result = await fetchPage(tab, 0);
         if (cancelled) return;
-        const visible = batch.filter((entry) => !hidden.has(entry.uuid));
-        setHasMore(batch.length >= PAGE_SIZE);
+        if (result === null) {
+          setFailed(true);
+          return;
+        }
+        setHasMore(result.hasMore);
         setPage(0);
-        setItems(visible);
-      } catch {
-        if (!cancelled) setError(t('follows.loadError'));
+        setItems(result.visible);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -132,101 +155,89 @@ export default function FollowsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [tab, t, uuid]);
+  }, [fetchPage, tab, uuid]);
+
+  const refreshControl = useRefreshControl(refreshing, () => reload('refresh'));
+
+  const renderBody = () => {
+    if (!uuid) {
+      return <EmptyState icon="person-off" title={t('follows.missingUser')} />;
+    }
+    if (loading) return <SkeletonList rows={6} />;
+    if (failed) {
+      return (
+        <ErrorState
+          message={t('follows.loadError')}
+          retrying={loading}
+          onRetry={() => reload('retry')}
+        />
+      );
+    }
+    return (
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.uuid}
+        contentContainerStyle={styles.list}
+        refreshControl={refreshControl}
+        ListEmptyComponent={
+          <EmptyState
+            icon="people-outline"
+            title={tab === 'followers' ? t('follows.noFollowers') : t('follows.noFollowing')}
+          />
+        }
+        renderItem={({ item }) => <FollowRow item={item} selfUuid={selfUuid} />}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator color={palette.header} style={styles.footer} /> : null
+        }
+      />
+    );
+  };
 
   return (
     <Screen safeArea contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
+      <ScreenHeader
+        title={`@${username || t('follows.defaultUser')}`}
+        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
       />
-      <AppText variant="largeHeader">@{username || 'user'}</AppText>
-
-      <View style={[styles.tabs, { backgroundColor: palette.prim }]}>
-        {(
-          [
-            { key: 'followers', label: t('follows.followersTab') },
-            { key: 'following', label: t('follows.followingTab') },
-          ] as const
-        ).map((item) => {
-          const active = tab === item.key;
-          return (
-            <Pressable
-              key={item.key}
-              onPress={() => setTab(item.key)}
-              style={[styles.tab, active && { backgroundColor: palette.scnd }]}>
-              <AppText variant="smallBody" tone={active ? 'header' : 'body'}>
-                {item.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={palette.header} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AppText variant="normalBody" tone="body">
-            {error}
-          </AppText>
-          <Button label={t('common.retry')} size="medium" onPress={() => load(tab, 0, false)} />
-        </View>
-      ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.uuid}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <AppText variant="normalBody" tone="body" style={styles.empty}>
-              {tab === 'followers' ? t('follows.noFollowers') : t('follows.noFollowing')}
-            </AppText>
-          }
-          renderItem={({ item }) => <FollowRow item={item} />}
-          onEndReached={() => {
-            if (!hasMore || loadingMore || loading) return;
-            load(tab, page + 1, true);
-          }}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            loadingMore ? <ActivityIndicator color={palette.header} style={styles.footer} /> : null
-          }
-        />
-      )}
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: 'followers', label: t('follows.followersTab') },
+          { key: 'following', label: t('follows.followingTab') },
+        ]}
+      />
+      {renderBody()}
     </Screen>
   );
 }
 
-function FollowRow({ item }: { item: FollowUserItem }) {
+function FollowRow({ item, selfUuid }: { item: FollowUserItem; selfUuid: string | null }) {
   const userUuid = item.uuid;
   const { username: sessionUsername, isGuest, requireAuth } = useAuth();
-  const { palette } = useTheme();
   const { t } = useI18n();
+  const toast = useToast();
 
   const [profile, setProfile] = useState<UserProfile | null>(
     item.username ? { uuid: item.uuid, username: item.username } : null,
   );
-  const [followed, setFollowed] = useState(false);
+  // null = not known yet; render a placeholder instead of a guessed "Follow".
+  const [followed, setFollowed] = useState<boolean | null>(isGuest ? false : null);
   const [busy, setBusy] = useState(false);
-  const [isSelf, setIsSelf] = useState(false);
+  const isSelf = Boolean(selfUuid && selfUuid === userUuid);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      const [user, following, selfUuid] = await Promise.all([
+      const [user, following] = await Promise.all([
         item.username ? Promise.resolve(null) : UserService.fetchByUuid(userUuid),
         isGuest ? Promise.resolve(false) : UserService.isFollowed(userUuid),
-        isGuest ? Promise.resolve(null) : AuthService.getUserUUID(),
       ]);
       if (!active) return;
       if (user) setProfile(user);
       setFollowed(following);
-      setIsSelf(Boolean(selfUuid && selfUuid === userUuid));
     })();
     return () => {
       active = false;
@@ -238,45 +249,47 @@ function FollowRow({ item }: { item: FollowUserItem }) {
 
   const onToggle = async () => {
     if (!requireAuth(t('guest.reasonFollow'))) return;
-    if (busy || isSelf) return;
+    if (busy || isSelf || followed === null) return;
+    const next = !followed;
+    setFollowed(next); // optimistic
     setBusy(true);
     try {
-      const ok = followed
-        ? await UserService.unfollow(userUuid)
-        : await UserService.follow(userUuid);
-      if (ok) setFollowed(!followed);
+      const ok = next ? await UserService.follow(userUuid) : await UserService.unfollow(userUuid);
+      if (!ok) {
+        setFollowed(!next);
+        toast.error();
+      }
     } finally {
       setBusy(false);
     }
   };
 
+  const trailing = isSelf ? null : followed === null ? (
+    <Skeleton width={84} height={36} radius={Radius.pill} />
+  ) : (
+    <Button
+      label={followed ? t('follows.followingBtn') : t('follows.followBtn')}
+      variant={followed ? 'outline' : 'primary'}
+      size="small"
+      fullWidth={false}
+      disabled={busy}
+      onPress={onToggle}
+      style={styles.followBtn}
+    />
+  );
+
   return (
-    <Pressable
-      style={[styles.row, { backgroundColor: palette.prim }]}
-      onPress={() => {
-        if (isSelf || name === sessionUsername) return;
-        router.push({ pathname: '/user/[username]', params: { username: name } });
-      }}>
-      <Image
-        source={{ uri: avatar }}
-        style={[styles.avatar, { backgroundColor: palette.scnd }]}
-        contentFit="cover"
-        recyclingKey={name}
-      />
-      <AppText variant="bigBody" style={styles.rowName}>
-        @{name}
-      </AppText>
-      {!isSelf ? (
-        <Button
-          label={followed ? t('follows.followingBtn') : t('follows.followBtn')}
-          variant={followed ? 'outline' : 'primary'}
-          size="small"
-          fullWidth={false}
-          loading={busy}
-          onPress={onToggle}
-        />
-      ) : null}
-    </Pressable>
+    <ListRow
+      title={`@${name}`}
+      leading={<Avatar uri={avatar} name={name} size="md" />}
+      trailing={trailing}
+      chevron={false}
+      onPress={
+        isSelf || name === sessionUsername
+          ? undefined
+          : () => router.push({ pathname: '/user/[username]', params: { username: name } })
+      }
+    />
   );
 }
 
@@ -286,48 +299,15 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingBottom: 0,
   },
-  tabs: {
-    flexDirection: 'row',
-    borderRadius: Radius.pill,
-    padding: Spacing.one,
-    gap: Spacing.one,
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
-  },
   list: {
+    flexGrow: 1,
     paddingBottom: Spacing.six,
     gap: Spacing.two,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-  },
-  empty: {
-    textAlign: 'center',
-    paddingTop: Spacing.six,
   },
   footer: {
     marginVertical: Spacing.three,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    borderRadius: Radius.card,
-    padding: Spacing.three,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  rowName: {
-    flex: 1,
+  followBtn: {
+    minWidth: 96,
   },
 });

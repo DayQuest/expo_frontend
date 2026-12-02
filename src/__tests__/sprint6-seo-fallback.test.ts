@@ -63,7 +63,7 @@ describe('Sprint 6 — Algorithm Fallback & Web SEO Metadata', () => {
       expect(fetchMock.mock.calls[0][0]).toBe(`${ALGORITHM_URL}/nextVideos`);
       expect(fetchMock.mock.calls[1][0]).toBe(`${VIDEO_API_URL}?page=0&size=10`);
       expect(list).toHaveLength(1);
-      expect(list[0].uuid).toBe('vid-dns-fallback');
+      expect(list![0].uuid).toBe('vid-dns-fallback');
     });
 
     it('falls back to GET /videos when algorithm endpoint returns 503', async () => {
@@ -80,7 +80,7 @@ describe('Sprint 6 — Algorithm Fallback & Web SEO Metadata', () => {
       const list = await VideoService.fetchForYou(5);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock.mock.calls[1][0]).toBe(`${VIDEO_API_URL}?page=0&size=5`);
-      expect(list[0].uuid).toBe('vid-503-fallback');
+      expect(list![0].uuid).toBe('vid-503-fallback');
     });
 
     it('falls back to GET /videos when algorithm endpoint returns empty list', async () => {
@@ -97,7 +97,7 @@ describe('Sprint 6 — Algorithm Fallback & Web SEO Metadata', () => {
       const list = await VideoService.fetchForYou(8);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock.mock.calls[1][0]).toBe(`${VIDEO_API_URL}?page=0&size=8`);
-      expect(list[0].uuid).toBe('vid-empty-fallback');
+      expect(list![0].uuid).toBe('vid-empty-fallback');
     });
 
     it('attaches AbortSignal to algorithm request and falls back when aborted', async () => {
@@ -129,7 +129,7 @@ describe('Sprint 6 — Algorithm Fallback & Web SEO Metadata', () => {
       expect(capturedSignal?.aborted).toBe(true);
       expect(fetchMock.mock.calls[1][0]).toBe(`${VIDEO_API_URL}?page=0&size=6`);
       expect(list).toHaveLength(1);
-      expect(list[0].uuid).toBe('vid-timeout-fallback');
+      expect(list![0].uuid).toBe('vid-timeout-fallback');
     });
   });
 

@@ -65,8 +65,8 @@ describe('Sprint 4 — Following Feed, Deep Link Lookup & PWA Packaging', () => 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe(`${VIDEO_API_URL}/following?page=0&size=20`);
       expect(list).toHaveLength(1);
-      expect(list[0].uuid).toBe('vid-follow-1');
-      expect(list[0].username).toBe('alice');
+      expect(list![0].uuid).toBe('vid-follow-1');
+      expect(list![0].username).toBe('alice');
     });
 
     it('preserves empty list when /videos/following returns 200 with empty content', async () => {
@@ -94,7 +94,7 @@ describe('Sprint 4 — Following Feed, Deep Link Lookup & PWA Packaging', () => 
       expect(fetchMock.mock.calls[0][0]).toBe(`${VIDEO_API_URL}/following?page=1&size=15`);
       expect(fetchMock.mock.calls[1][0]).toBe(`${VIDEO_API_URL}?page=1&size=15`);
       expect(list).toHaveLength(1);
-      expect(list[0].uuid).toBe('vid-fallback-1');
+      expect(list![0].uuid).toBe('vid-fallback-1');
     });
   });
 

@@ -116,11 +116,13 @@ export const QuestService = {
     });
   },
 
-  async getQuestComments(questUuid: string): Promise<QuestComment[]> {
+  /** null = could not be loaded; [] = no comments yet. */
+  async getQuestComments(questUuid: string): Promise<QuestComment[] | null> {
     if (!questUuid) return [];
     const raw = await apiRequest<unknown>(
       `${COMMENT_API_URL}/quest/${encodeURIComponent(questUuid)}?page=0&size=50`,
     );
+    if (raw === null) return null;
     return pageContent(raw).map((item) => {
       const row = (item ?? {}) as Record<string, unknown>;
       return {

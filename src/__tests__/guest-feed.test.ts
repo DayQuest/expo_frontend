@@ -28,6 +28,6 @@ describe('For You feed for guests (UX-016)', () => {
 
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((u) => u.endsWith('/nextVideos'))).toBe(false);
-    expect(videos.map((v) => v.uuid)).toEqual(['v1']);
+    expect(videos!.map((v) => v.uuid)).toEqual(['v1']);
   });
 });
