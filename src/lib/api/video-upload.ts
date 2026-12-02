@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { VIDEO_API_URL } from '@/constants/api';
 import { StreakService } from '@/lib/api/streak-service';
 import { AuthService } from '@/lib/auth/auth-service';
+import { serializeSegments, type VideoEdit } from '@/lib/edit';
 import { tSync } from '@/lib/i18n';
 import { logger } from '@/lib/logger';
 import { getWebFile } from '@/lib/web-file-store';
@@ -52,6 +53,10 @@ export async function uploadVideo(
     questUuid?: string | null;
     // Shown under the video in the feed
     questTitle?: string | null;
+    /** Friend group to post into; the server pins it to the group's quest of today. */
+    groupId?: string | null;
+    /** Parts to keep and mute flag; the CDN worker cuts the video with it. */
+    edit?: VideoEdit | null;
     onProgress?: ProgressCallback;
   },
 ): Promise<UploadResult> {
@@ -109,6 +114,16 @@ export async function uploadVideo(
     formData.append('questUuid', questUuid);
     const questTitle = String(options?.questTitle ?? '').trim();
     if (questTitle) formData.append('questTitle', questTitle);
+  }
+
+  const groupId = String(options?.groupId ?? '').trim();
+  if (groupId) formData.append('groupUuid', groupId);
+
+  if (options?.edit) {
+    if (options.edit.segments.length > 0) {
+      formData.append('segments', serializeSegments(options.edit.segments));
+    }
+    if (options.edit.muted) formData.append('mute', 'true');
   }
 
   for (const tag of options?.hashtags ?? []) {

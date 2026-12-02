@@ -99,6 +99,25 @@ export async function apiRequest<T = unknown>(
   }
 }
 
+/**
+ * Authenticated JSON with the status kept, for endpoints where an empty
+ * answer (204) means something different from a failure. null = network error.
+ */
+export async function apiRequestWithStatus<T = unknown>(
+  url: string,
+  options: RequestOptions = {},
+): Promise<{ status: number; data: T | null } | null> {
+  const result = await fetchWithAuth(url, options, true);
+  if (!result) return null;
+  const text = await result.response.text();
+  if (!text) return { status: result.response.status, data: null };
+  try {
+    return { status: result.response.status, data: JSON.parse(text) as T };
+  } catch {
+    return { status: result.response.status, data: null };
+  }
+}
+
 // Success = expected HTTP status
 export async function apiRequestOk(
   url: string,

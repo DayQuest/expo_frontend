@@ -1,13 +1,15 @@
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
+import { type Edge } from 'react-native-safe-area-context';
 
+import { GroupsList } from '@/components/social/groups-list';
 import { AppText } from '@/components/ui/app-text';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ListRow } from '@/components/ui/list-row';
-import { useRefreshControl, WebRefreshButton } from '@/components/ui/refresh';
+import { useRefreshControl } from '@/components/ui/refresh';
 import { Screen } from '@/components/ui/screen';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -17,6 +19,7 @@ import { useToast } from '@/components/ui/toast';
 import { IconButton } from '@/components/ui/touchable';
 import { Spacing } from '@/constants/theme';
 import { BlockService } from '@/lib/api/block-service';
+import { GroupService } from '@/lib/api/group-service';
 import {
   FriendService,
   type FriendshipItem,
@@ -27,7 +30,7 @@ import { profilePictureUrl } from '@/lib/api/user-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
 
-type FriendsTab = 'friends' | 'requests';
+type FriendsTab = 'friends' | 'requests' | 'groups';
 
 function formatShortDate(raw?: string): string {
   if (!raw) return '';
@@ -51,6 +54,9 @@ async function fetchFriendLists(): Promise<LoadResult> {
   };
 }
 
+/** The tab bar pads the bottom inset; padding it here too leaves an empty strip. */
+const TAB_EDGES: Edge[] = ['top'];
+
 export default function FriendsScreen() {
   const { isGuest, isLoggedIn, username: sessionUsername } = useAuth();
   const { t } = useI18n();
@@ -60,6 +66,7 @@ export default function FriendsScreen() {
   const [tab, setTab] = useState<FriendsTab>('friends');
   const [friends, setFriends] = useState<FriendshipItem[]>([]);
   const [requests, setRequests] = useState<FriendshipItem[]>([]);
+  const [groupCount, setGroupCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(signedIn);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -109,6 +116,18 @@ export default function FriendsScreen() {
         if (active) setLoading(false);
       }
     })();
+    return () => {
+      active = false;
+    };
+  }, [signedIn]);
+
+  // Segment label count before the groups segment is ever opened.
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    GroupService.listMine().then((groups) => {
+      if (active && groups) setGroupCount(groups.length);
+    });
     return () => {
       active = false;
     };
@@ -222,8 +241,8 @@ export default function FriendsScreen() {
 
   if (!signedIn) {
     return (
-      <Screen safeArea contentStyle={styles.screen}>
-        <ScreenHeader title={t('friends.title')} />
+      <Screen safeArea edges={TAB_EDGES} contentStyle={styles.screen}>
+        <ScreenHeader title={t('friends.title')} onBack={null} />
         <Card style={styles.guestCard}>
           <AppText variant="normalBody" tone="body">
             {t('friends.guestBody')}
@@ -299,10 +318,8 @@ export default function FriendsScreen() {
 
   const header = (
     <View style={styles.header}>
-      <ScreenHeader
-        title={t('friends.title')}
-        right={<WebRefreshButton refreshing={refreshing} onRefresh={() => reload('refresh')} />}
-      />
+      {/* A tab now, not a pushed screen: no back arrow. */}
+      <ScreenHeader title={t('friends.title')} onBack={null} />
       <View style={styles.searchRow}>
         <TextField
           placeholder={t('friends.searchPlaceholder')}
@@ -337,10 +354,19 @@ export default function FriendsScreen() {
         options={[
           { key: 'friends', label: t('friends.friendsTab', { count: friends.length }) },
           { key: 'requests', label: t('friends.requestsTab', { count: requests.length }) },
+          { key: 'groups', label: t('groups.tab', { count: groupCount ?? '…' }) },
         ]}
       />
     </View>
   );
+
+  if (tab === 'groups') {
+    return (
+      <Screen safeArea edges={TAB_EDGES} contentStyle={styles.screen}>
+        <GroupsList header={header} onCount={setGroupCount} />
+      </Screen>
+    );
+  }
 
   const renderListState = () => {
     if (loading) return <SkeletonList rows={4} />;
@@ -362,7 +388,7 @@ export default function FriendsScreen() {
   };
 
   return (
-    <Screen safeArea contentStyle={styles.screen}>
+    <Screen safeArea edges={TAB_EDGES} contentStyle={styles.screen}>
       <FlatList
         data={loading || failed ? [] : activeData}
         keyExtractor={(item) => item.id || item.otherUserUuid}

@@ -20,30 +20,36 @@ type QuestParams = {
   questUuid?: string;
   questTitle?: string;
   questDescription?: string;
+  /** Set when recording a friend group's quest; the video then stays in that group. */
+  groupId?: string;
 };
 
 type PickerAsset = {
   uri: string;
   fileName?: string | null;
   fileSize?: number | null;
+  /** Milliseconds (expo-image-picker reports video duration in ms). */
+  duration?: number | null;
 };
 
-function goToPublish(
+function goToEditor(
   asset: PickerAsset,
-  quest: { questUuid: string; questTitle: string; questDescription: string },
+  quest: { questUuid: string; questTitle: string; questDescription: string; groupId: string },
 ) {
   if (!quest.questUuid || quest.questUuid === 'NONE') {
     return false;
   }
   router.push({
-    pathname: '/camera-publish',
+    pathname: '/edit',
     params: {
       uri: asset.uri,
       fileName: asset.fileName ?? 'quest.mp4',
       fileSize: String(asset.fileSize ?? ''),
+      durationSec: asset.duration ? (asset.duration / 1000).toFixed(2) : '',
       questUuid: quest.questUuid,
       questTitle: quest.questTitle,
       questDescription: quest.questDescription,
+      groupId: quest.groupId,
     },
   });
   return true;
@@ -58,8 +64,9 @@ export default function CameraScreen() {
       questUuid: firstParam(raw.questUuid),
       questTitle: firstParam(raw.questTitle),
       questDescription: firstParam(raw.questDescription),
+      groupId: firstParam(raw.groupId),
     }),
-    [raw.questUuid, raw.questTitle, raw.questDescription],
+    [raw.questUuid, raw.questTitle, raw.questDescription, raw.groupId],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +92,7 @@ export default function CameraScreen() {
       const file = input.files?.[0];
       if (!file) return;
       const uri = registerWebFile(file);
-      if (!goToPublish({ uri, fileName: file.name, fileSize: file.size }, quest)) {
+      if (!goToEditor({ uri, fileName: file.name, fileSize: file.size }, quest)) {
         setError(t('camera.missingQuestId'));
       }
     };
@@ -120,7 +127,7 @@ export default function CameraScreen() {
         videoMaxDuration: 90,
       });
       if (!result.canceled && result.assets[0]) {
-        if (!goToPublish(result.assets[0], quest)) {
+        if (!goToEditor(result.assets[0], quest)) {
           setError(t('camera.missingQuestId'));
         }
       }
@@ -129,42 +136,14 @@ export default function CameraScreen() {
     }
   };
 
-  const recordVideo = async () => {
+  /** Opens the in-app recorder (native: expo-camera, web: MediaRecorder). */
+  const recordVideo = () => {
     setError(null);
-    if (!ImagePicker) {
-      setError(t('camera.needsDevClient'));
-      return;
-    }
     if (!hasQuest) {
       setError(t('camera.missingQuestId'));
       return;
     }
-
-    setBusy(true);
-    try {
-      const current = await ImagePicker.getCameraPermissionsAsync();
-      if (!current.granted) {
-        const requested = await ImagePicker.requestCameraPermissionsAsync();
-        if (!requested.granted) {
-          setError(t('camera.cameraPermissionRequired'));
-          return;
-        }
-      }
-
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['videos'],
-        quality: 1,
-        videoMaxDuration: 90,
-        cameraType: ImagePicker.CameraType.back,
-      });
-      if (!result.canceled && result.assets[0]) {
-        if (!goToPublish(result.assets[0], quest)) {
-          setError(t('camera.missingQuestId'));
-        }
-      }
-    } finally {
-      setBusy(false);
-    }
+    router.push({ pathname: '/record', params: quest });
   };
 
   return (
@@ -213,22 +192,22 @@ export default function CameraScreen() {
       ) : null}
 
       <View style={styles.actions}>
+        <Button
+          label={t('camera.recordVideo')}
+          icon="videocam"
+          disabled={busy || !hasQuest}
+          onPress={recordVideo}
+        />
         {isWeb ? (
           <Button
             label={t('camera.chooseVideoFile')}
+            variant="outline"
             icon="upload-file"
             disabled={!hasQuest}
             onPress={pickFromWebFile}
           />
         ) : (
           <>
-            <Button
-              label={t('camera.recordVideo')}
-              icon="videocam"
-              loading={busy}
-              disabled={!ImagePicker || !hasQuest}
-              onPress={recordVideo}
-            />
             <Button
               label={t('camera.chooseFromGallery')}
               variant="outline"

@@ -43,17 +43,37 @@ function RootShell() {
             <Stack.Screen name="(auth)" />
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+            <Stack.Screen
+              name="record"
+              options={{
+                presentation: 'fullScreenModal',
+                animation: 'fade',
+                contentStyle: { backgroundColor: '#000' },
+                gestureEnabled: false,
+              }}
+            />
+            <Stack.Screen
+              name="edit"
+              options={{
+                presentation: 'fullScreenModal',
+                animation: 'fade',
+                contentStyle: { backgroundColor: '#000' },
+                gestureEnabled: false,
+              }}
+            />
             <Stack.Screen name="camera-publish" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="user/[username]" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="reminders" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="follows" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="blocked-users" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="account-deletion" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="edit-profile" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="streak" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="legal/[doc]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="group/create" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="group/[id]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="group/pool/[id]" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="video/[uuid]" options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }} />
           </Stack>
           <AuthPromptModal />

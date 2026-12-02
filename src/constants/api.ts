@@ -12,6 +12,7 @@ export const REPORT_API_URL = `${API_BASE_URL}/reports`;
 export const STREAK_API_URL = `${API_BASE_URL}/streaks`;
 export const LEGALS_API_URL = `${API_BASE_URL}/legals`;
 export const FRIENDS_API_URL = `${API_BASE_URL}/friends`;
+export const GROUPS_API_URL = `${API_BASE_URL}/groups`;
 export const BADGE_API_URL = `${API_BASE_URL}/badges`;
 
 export function isBetaGateEnabled(raw: string | undefined = process.env.EXPO_PUBLIC_BETA_GATE): boolean {
