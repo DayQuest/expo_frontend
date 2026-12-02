@@ -1,9 +1,10 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Link, router, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Touchable } from '@/components/ui/touchable';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
@@ -162,7 +163,7 @@ export default function RegisterScreen() {
           </AppText>
         ) : null}
 
-        <Pressable
+        <Touchable
           style={styles.termsRow}
           onPress={() => !loading && setAcceptedTerms((value) => !value)}
           accessibilityRole="checkbox"
@@ -180,7 +181,7 @@ export default function RegisterScreen() {
           <AppText variant="smallBody" tone="body" style={styles.termsText}>
             {t('auth.termsAccept')}
           </AppText>
-        </Pressable>
+        </Touchable>
 
         <Button label={t('auth.register')} loading={loading} onPress={onRegister} />
 
@@ -189,19 +190,19 @@ export default function RegisterScreen() {
             {t('auth.termsNoticePrefix')}
           </AppText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => router.push('/legal/agb' as unknown as Href)}>
+            <Touchable onPress={() => router.push('/legal/agb' as unknown as Href)}>
               <AppText variant="smallBody" style={styles.legalLink}>
                 {t('auth.termsOfService')}
               </AppText>
-            </Pressable>
+            </Touchable>
             <AppText variant="smallBody" tone="body">
               {t('auth.termsAnd')}
             </AppText>
-            <Pressable onPress={() => router.push('/legal/datenschutz' as unknown as Href)}>
+            <Touchable onPress={() => router.push('/legal/datenschutz' as unknown as Href)}>
               <AppText variant="smallBody" style={styles.legalLink}>
                 {t('auth.privacyPolicy')}
               </AppText>
-            </Pressable>
+            </Touchable>
           </View>
         </View>
 
@@ -210,9 +211,9 @@ export default function RegisterScreen() {
             {t('auth.alreadyHaveAccount')}
           </AppText>
           <Link href="/(auth)/login" asChild>
-            <Pressable>
+            <Touchable>
               <AppText variant="smallBody">{t('auth.logIn')}</AppText>
-            </Pressable>
+            </Touchable>
           </Link>
         </View>
       </View>

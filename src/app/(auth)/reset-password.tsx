@@ -1,8 +1,9 @@
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Touchable } from '@/components/ui/touchable';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
@@ -143,9 +144,9 @@ export default function ResetPasswordScreen() {
 
         <View style={styles.footer}>
           <Link href="/(auth)/login" asChild>
-            <Pressable>
+            <Touchable>
               <AppText variant="smallBody">{t('twoFactor.backToLogin')}</AppText>
-            </Pressable>
+            </Touchable>
           </Link>
         </View>
       </View>

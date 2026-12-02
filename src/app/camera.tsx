@@ -1,11 +1,15 @@
+import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
-import { Radius, Spacing } from '@/constants/theme';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { IconButton } from '@/components/ui/touchable';
+import { IconSize, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/lib/i18n';
 import { getImagePicker } from '@/lib/native/image-picker';
@@ -165,28 +169,35 @@ export default function CameraScreen() {
 
   return (
     <Screen contentStyle={styles.screen}>
-      <Button
-        label={t('common.close')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        onPress={() => router.back()}
-      />
-
-      <View style={styles.hero}>
-        <AppText variant="bigHeader">{t('camera.title')}</AppText>
-        <AppText variant="normalBody" tone="body">
-          {t(isWeb ? 'camera.subtitleWeb' : 'camera.subtitle')}
-        </AppText>
+      {/* Presented as a full-screen modal, so it closes (X) rather than going back. */}
+      <View style={styles.closeRow}>
+        <IconButton
+          icon="close"
+          accessibilityLabel={t('common.close')}
+          onPress={() => router.back()}
+          style={styles.close}
+        />
       </View>
 
+      <ScreenHeader
+        onBack={null}
+        title={t('camera.title')}
+        subtitle={t(isWeb ? 'camera.subtitleWeb' : 'camera.subtitle')}
+      />
+
       {(quest.questTitle || quest.questDescription) && (
-        <View style={[styles.questCard, { backgroundColor: palette.prim }]}>
+        <Card>
+          <View style={styles.eyebrow}>
+            <MaterialIcons name="flag" size={IconSize.sm} color={palette.body} />
+            <AppText variant="smallBody" tone="body">
+              {t('quest.tabYourQuest')}
+            </AppText>
+          </View>
           <AppText variant="mediumHeader">{quest.questTitle}</AppText>
           <AppText variant="normalBody" tone="body">
             {quest.questDescription}
           </AppText>
-        </View>
+        </Card>
       )}
 
       {!hasQuest ? (
@@ -243,14 +254,16 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingTop: Spacing.three,
   },
-  hero: {
-    gap: Spacing.two,
-    marginTop: Spacing.two,
+  closeRow: {
+    alignItems: 'flex-end',
   },
-  questCard: {
-    borderRadius: Radius.card,
-    padding: Spacing.four,
-    gap: Spacing.two,
+  close: {
+    marginRight: -Spacing.two,
+  },
+  eyebrow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
   },
   actions: {
     flexGrow: 1,

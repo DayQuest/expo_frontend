@@ -1,8 +1,9 @@
 import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { Touchable } from '@/components/ui/touchable';
 import { BrandLogo } from '@/components/ui/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
@@ -137,10 +138,9 @@ export default function LoginScreen() {
           error={passwordError}
           editable={!loading}
           onSubmitEditing={onLogin}
-          valid={password.length >= 8}
         />
 
-        <Pressable
+        <Touchable
           onPress={() => {
             setShowForgot((v) => !v);
             setFormError(null);
@@ -149,7 +149,7 @@ export default function LoginScreen() {
           <AppText variant="smallBody" tone="body">
             {t('auth.forgotPassword')}
           </AppText>
-        </Pressable>
+        </Touchable>
 
         {showForgot ? (
           <View style={styles.resetBlock}>
@@ -169,7 +169,7 @@ export default function LoginScreen() {
               loading={resetLoading}
               onPress={onForgotPassword}
             />
-            <Pressable
+            <Touchable
               onPress={() =>
                 router.push({
                   pathname: '/(auth)/reset-password',
@@ -179,7 +179,7 @@ export default function LoginScreen() {
               <AppText variant="smallBody" tone="body">
                 {t('auth.alreadyHaveResetToken')}
               </AppText>
-            </Pressable>
+            </Touchable>
           </View>
         ) : null}
 
@@ -201,9 +201,9 @@ export default function LoginScreen() {
             {t('auth.noAccount')}
           </AppText>
           <Link href="/(auth)/register" asChild>
-            <Pressable>
+            <Touchable>
               <AppText variant="smallBody">{t('auth.register')}</AppText>
-            </Pressable>
+            </Touchable>
           </Link>
         </View>
       </View>

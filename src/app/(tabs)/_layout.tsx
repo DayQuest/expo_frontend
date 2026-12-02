@@ -1,9 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { letterSpacing, Typography } from '@/constants/theme';
+import { IconSize, letterSpacing, Radius, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/lib/i18n';
 
@@ -44,8 +44,8 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: t('tabs.quest'),
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="home" color={color} size={size} />
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="home" color={color} focused={focused} />
           ),
         }}
       />
@@ -53,8 +53,12 @@ export default function TabsLayout() {
         name="video"
         options={{
           title: t('tabs.video'),
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="play-arrow" color={color} size={size} />
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon
+              name={focused ? 'play-circle-filled' : 'play-circle-outline'}
+              color={color}
+              focused={focused}
+            />
           ),
         }}
       />
@@ -62,11 +66,39 @@ export default function TabsLayout() {
         name="profile"
         options={{
           title: t('tabs.profile'),
-          tabBarIcon: ({ color, size }) => (
-            <MaterialIcons name="person" color={color} size={size} />
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name={focused ? 'person' : 'person-outline'} color={color} focused={focused} />
           ),
         }}
       />
     </Tabs>
   );
 }
+
+/** Tab icon with a subtle pill behind it when active (monochrome "selected" state). */
+function TabIcon({
+  name,
+  color,
+  focused,
+}: {
+  name: keyof typeof MaterialIcons.glyphMap;
+  color: ColorValue;
+  focused: boolean;
+}) {
+  const { palette } = useTheme();
+  return (
+    <View style={[tabStyles.pill, focused && { backgroundColor: palette.scnd }]}>
+      <MaterialIcons name={name} color={color} size={IconSize.lg} />
+    </View>
+  );
+}
+
+const tabStyles = StyleSheet.create({
+  pill: {
+    width: 56,
+    height: 30,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
