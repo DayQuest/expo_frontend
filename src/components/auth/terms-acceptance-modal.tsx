@@ -1,22 +1,22 @@
-import { router, type Href } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Sheet } from '@/components/ui/sheet';
+import { Touchable } from '@/components/ui/touchable';
+import { LEGAL_DOCS, type LegalDocId } from '@/constants/legal';
+import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
 
+/** Blocking prompt shown when the terms changed and must be re-accepted. */
 export function TermsAcceptanceModal() {
-  const { palette } = useTheme();
   const { t } = useI18n();
   const { termsAcceptanceRequired, acceptTerms } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!termsAcceptanceRequired) return null;
 
   const onAccept = async () => {
     setBusy(true);
@@ -29,58 +29,48 @@ export function TermsAcceptanceModal() {
     }
   };
 
+  // This dialog blocks the app, so a pushed /legal route would open *behind* it.
+  // Open the document in the browser instead, which shows above the dialog.
+  const openDoc = (doc: LegalDocId) => {
+    void WebBrowser.openBrowserAsync(LEGAL_DOCS[doc].webFallback);
+  };
+
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => {}}>
-      <View style={[styles.backdrop, { backgroundColor: palette.backdrop }]}>
-        <View style={[styles.sheet, { backgroundColor: palette.prim }]}>
-          <AppText variant="mediumHeader">{t('termsUpdate.title')}</AppText>
-          <AppText variant="normalBody" tone="body">
-            {t('termsUpdate.body')}
+    <Sheet
+      visible={termsAcceptanceRequired}
+      onClose={() => {}}
+      dismissible={false}
+      placement="center"
+      title={t('termsUpdate.title')}
+      description={t('termsUpdate.body')}>
+      <View style={styles.legalRow}>
+        <Touchable accessibilityRole="link" onPress={() => openDoc('agb')}>
+          <AppText variant="normalBody" style={styles.legalLink}>
+            {t('auth.termsOfService')}
           </AppText>
-
-          <View style={styles.legalRow}>
-            <Pressable onPress={() => router.push('/legal/agb' as unknown as Href)}>
-              <AppText variant="smallBody" style={styles.legalLink}>
-                {t('auth.termsOfService')}
-              </AppText>
-            </Pressable>
-            <AppText variant="smallBody" tone="body">
-              {t('auth.termsAnd')}
-            </AppText>
-            <Pressable onPress={() => router.push('/legal/datenschutz' as unknown as Href)}>
-              <AppText variant="smallBody" style={styles.legalLink}>
-                {t('auth.privacyPolicy')}
-              </AppText>
-            </Pressable>
-          </View>
-
-          {error ? (
-            <AppText variant="smallBody" tone="danger">
-              {error}
-            </AppText>
-          ) : null}
-
-          <Button label={t('termsUpdate.accept')} loading={busy} onPress={() => void onAccept()} />
-        </View>
+        </Touchable>
+        <AppText variant="normalBody" tone="body">
+          {t('auth.termsAnd')}
+        </AppText>
+        <Touchable accessibilityRole="link" onPress={() => openDoc('datenschutz')}>
+          <AppText variant="normalBody" style={styles.legalLink}>
+            {t('auth.privacyPolicy')}
+          </AppText>
+        </Touchable>
       </View>
-    </Modal>
+
+      {error ? (
+        <AppText variant="smallBody" tone="danger">
+          {error}
+        </AppText>
+      ) : null}
+
+      <Button label={t('termsUpdate.accept')} loading={busy} onPress={() => void onAccept()} />
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
-  },
-  sheet: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: Radius.sheet,
-    padding: Spacing.four,
-    gap: Spacing.three,
-  },
   legalRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

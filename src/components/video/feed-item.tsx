@@ -1,12 +1,13 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 
 import { SocialShareSheet } from '@/components/social/social-share-sheet';
 import { AppText } from '@/components/ui/app-text';
+import { Touchable } from '@/components/ui/touchable';
 import { PooledPlayer } from '@/components/video/pooled-player';
-import { Spacing } from '@/constants/theme';
+import { MinTouch, Radius, Spacing, VideoOverlay } from '@/constants/theme';
 import { downloadAndShareVideo } from '@/lib/api/download-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
@@ -66,13 +67,17 @@ export function FeedItem({
   const onDownload = async () => {
     if (busyDownload) return;
     setBusyDownload(true);
-    const result = await downloadAndShareVideo({
-      url: video.cdnUrl,
-      title: video.title,
-      uuid: video.uuid,
-    });
-    setBusyDownload(false);
-    onToast?.(result.message);
+    try {
+      const result = await downloadAndShareVideo({
+        url: video.cdnUrl,
+        title: video.title,
+        uuid: video.uuid,
+      });
+      onToast?.(result.message);
+    } finally {
+      // Always clear, so a thrown download can't leave the button stuck busy.
+      setBusyDownload(false);
+    }
   };
 
   return (
@@ -100,17 +105,17 @@ export function FeedItem({
         <Animated.View
           pointerEvents="none"
           style={[styles.heartWrap, { transform: [{ scale: heartScale }] }]}>
-          <MaterialIcons name="favorite" size={96} color="#FFFFFF" />
+          <MaterialIcons name="favorite" size={96} color={VideoOverlay.text} />
         </Animated.View>
       ) : null}
 
       <View style={styles.meta} pointerEvents="box-none">
-        <Pressable onPress={onOpenProfile}>
-          <AppText variant="mediumHeader" style={styles.overlayText}>
+        <Touchable accessibilityRole="link" onPress={onOpenProfile} style={styles.username}>
+          <AppText variant="mediumHeader" style={[styles.overlayText, styles.shadow]}>
             @{video.username}
           </AppText>
-        </Pressable>
-        <AppText variant="bigBody" style={styles.overlayText} numberOfLines={2}>
+        </Touchable>
+        <AppText variant="bigBody" style={[styles.overlayText, styles.shadow]} numberOfLines={2}>
           {video.title || t('video.untitled')}
         </AppText>
         {video.description ? (
@@ -187,24 +192,36 @@ function ActionButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <Touchable
       style={styles.actionBtn}
       onPress={onPress}
-      accessibilityRole="button"
+      haptic="light"
+      hitSlop={0}
       accessibilityLabel={a11yLabel ?? label}
       {...toggleA11y(active)}>
-      <MaterialIcons name={icon} size={26} color={active ? '#FFFFFF' : 'rgba(255,255,255,0.88)'} />
-      <AppText variant="smallBody" style={styles.overlayText}>
+      {/* Active = filled white bubble (monochrome "on"); idle = translucent scrim for contrast on bright video. */}
+      <View
+        style={[
+          styles.actionBubble,
+          { backgroundColor: active ? VideoOverlay.text : VideoOverlay.scrim },
+        ]}>
+        <MaterialIcons
+          name={icon}
+          size={24}
+          color={active ? VideoOverlay.background : VideoOverlay.text}
+        />
+      </View>
+      <AppText variant="smallBody" style={[styles.overlayText, styles.shadow]}>
         {label}
       </AppText>
-    </Pressable>
+    </Touchable>
   );
 }
 
 const styles = StyleSheet.create({
   page: {
     width: '100%',
-    backgroundColor: '#000',
+    backgroundColor: VideoOverlay.background,
     overflow: 'hidden',
   },
   video: {
@@ -213,7 +230,7 @@ const styles = StyleSheet.create({
   },
   gradient: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.18)',
+    backgroundColor: VideoOverlay.scrimSoft,
   },
   heartWrap: {
     ...StyleSheet.absoluteFill,
@@ -228,10 +245,10 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
   },
   overlayText: {
-    color: '#FFFFFF',
+    color: VideoOverlay.text,
   },
   overlaySubtext: {
-    color: 'rgba(255,255,255,0.78)',
+    color: VideoOverlay.textMuted,
   },
   actions: {
     position: 'absolute',
@@ -242,7 +259,22 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     alignItems: 'center',
-    gap: Spacing.half,
+    gap: Spacing.one,
     minWidth: 48,
+  },
+  actionBubble: {
+    width: MinTouch,
+    height: MinTouch,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  username: {
+    alignSelf: 'flex-start',
+  },
+  shadow: {
+    textShadowColor: VideoOverlay.scrim,
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 1 },
   },
 });

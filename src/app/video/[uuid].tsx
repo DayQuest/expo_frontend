@@ -1,15 +1,15 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SocialShareSheet } from '@/components/social/social-share-sheet';
 import { AppText } from '@/components/ui/app-text';
-import { Button } from '@/components/ui/button';
+import { IconButton, Touchable } from '@/components/ui/touchable';
 import { PooledPlayer } from '@/components/video/pooled-player';
 import { CDN_THUMBNAIL_URL, CDN_VIDEO_URL } from '@/constants/api';
-import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSize, Spacing, VideoOverlay } from '@/constants/theme';
 import { VideoService } from '@/lib/api/video-service';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useI18n } from '@/lib/i18n';
@@ -35,13 +35,11 @@ function ensureMp4(name: string) {
  */
 export default function SingleVideoScreen() {
   const insets = useSafeAreaInsets();
-  const { palette } = useTheme();
   const { t } = useI18n();
   const { isLoggedIn, isGuest } = useAuth();
   const params = useLocalSearchParams<VideoParams>();
   const [playing, setPlaying] = useState(true);
   const [shareOpen, setShareOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   const uuid = firstParam(params.uuid);
   const paramUri = firstParam(params.uri);
@@ -117,27 +115,34 @@ export default function SingleVideoScreen() {
       : null,
   );
 
+  const backButton = (
+    <IconButton
+      icon="arrow-back"
+      color={VideoOverlay.text}
+      accessibilityLabel={t('common.back')}
+      onPress={goBackSafely}
+      style={styles.overlayButton}
+    />
+  );
+
   if (fetching) {
     return (
       <View style={[styles.root, styles.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator color="#FFFFFF" />
+        <ActivityIndicator color={VideoOverlay.text} />
       </View>
     );
   }
 
   if (notFound || !uri) {
     return (
-      <View style={[styles.root, styles.notFound, { paddingTop: insets.top + Spacing.two }]}>
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={goBackSafely}
-        />
-        <AppText variant="mediumHeader" style={styles.overlayText}>
-          {t('video.notFound')}
-        </AppText>
+      <View style={[styles.root, { paddingTop: insets.top + Spacing.two }]}>
+        <View style={styles.topBarStatic}>{backButton}</View>
+        <View style={[styles.center, styles.notFound]}>
+          <MaterialIcons name="videocam-off" size={IconSize.xl} color={VideoOverlay.textMuted} />
+          <AppText variant="mediumHeader" style={styles.overlayText}>
+            {t('video.notFound')}
+          </AppText>
+        </View>
       </View>
     );
   }
@@ -153,45 +158,32 @@ export default function SingleVideoScreen() {
       />
 
       <View style={[styles.topBar, { paddingTop: insets.top + Spacing.two }]} pointerEvents="box-none">
-        <Button
-          label={t('common.back')}
-          variant="subtle"
-          size="small"
-          fullWidth={false}
-          onPress={goBackSafely}
-        />
+        {backButton}
         {uuid ? (
-          <Button
-            label={t('video.actionShare')}
-            icon="share"
-            variant="subtle"
-            size="small"
-            fullWidth={false}
+          <IconButton
+            icon="ios-share"
+            color={VideoOverlay.text}
+            accessibilityLabel={t('video.actionShare')}
             onPress={() => setShareOpen(true)}
+            style={styles.overlayButton}
           />
         ) : null}
       </View>
 
-      {toast ? (
-        <Pressable
-          style={[styles.toast, { backgroundColor: palette.prim, top: insets.top + 60 }]}
-          onPress={() => setToast(null)}>
-          <AppText variant="smallBody">{toast}</AppText>
-        </Pressable>
-      ) : null}
-
       {(title || username) && (
         <View style={[styles.meta, { paddingBottom: insets.bottom + Spacing.three }]}>
           {username ? (
-            <Pressable
-              onPress={() => router.push(`/user/${encodeURIComponent(username)}` as Href)}>
-              <AppText variant="smallBody" style={styles.overlaySubtext}>
+            <Touchable
+              accessibilityRole="link"
+              onPress={() => router.push(`/user/${encodeURIComponent(username)}` as Href)}
+              style={styles.username}>
+              <AppText variant="bigBody" style={[styles.overlayText, styles.shadow]}>
                 @{username}
               </AppText>
-            </Pressable>
+            </Touchable>
           ) : null}
           {title ? (
-            <AppText variant="mediumHeader" style={styles.overlayText}>
+            <AppText variant="mediumHeader" style={[styles.overlayText, styles.shadow]}>
               {title}
             </AppText>
           ) : null}
@@ -208,7 +200,6 @@ export default function SingleVideoScreen() {
             cdnUrl: uri,
           }}
           onClose={() => setShareOpen(false)}
-          onToast={setToast}
         />
       ) : null}
     </View>
@@ -218,15 +209,19 @@ export default function SingleVideoScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: VideoOverlay.background,
   },
   center: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   notFound: {
     paddingHorizontal: Spacing.four,
     gap: Spacing.three,
+  },
+  topBarStatic: {
+    paddingHorizontal: Spacing.three,
   },
   topBar: {
     position: 'absolute',
@@ -237,13 +232,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  toast: {
-    position: 'absolute',
-    alignSelf: 'center',
-    zIndex: 20,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.pill,
+  overlayButton: {
+    backgroundColor: VideoOverlay.scrim,
   },
   meta: {
     position: 'absolute',
@@ -252,10 +242,15 @@ const styles = StyleSheet.create({
     bottom: 0,
     gap: Spacing.one,
   },
-  overlayText: {
-    color: '#FFFFFF',
+  username: {
+    alignSelf: 'flex-start',
   },
-  overlaySubtext: {
-    color: 'rgba(255,255,255,0.75)',
+  overlayText: {
+    color: VideoOverlay.text,
+  },
+  shadow: {
+    textShadowColor: VideoOverlay.scrim,
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 1 },
   },
 });

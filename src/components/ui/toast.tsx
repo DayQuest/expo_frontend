@@ -77,6 +77,8 @@ type ToastContextValue = {
   success: (message: string) => void;
   /** Defaults to the generic "Something went wrong" message. */
   error: (message?: string) => void;
+  /** @internal used by ToastOutlet */
+  controller?: ToastController;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -104,6 +106,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       show,
       success: (message) => show(message, 'success'),
       error: (message) => show(message ?? t('common.actionFailed'), 'error'),
+      controller,
     };
   }, [controller, t]);
 
@@ -148,6 +151,16 @@ function ToastView({ controller }: { controller: ToastController }) {
       </Animated.View>
     </View>
   );
+}
+
+/**
+ * Renders the current toast at this point in the tree. Native <Modal>s draw above
+ * the whole app, so sheets mount an outlet inside themselves to keep toasts visible.
+ */
+export function ToastOutlet() {
+  const ctx = useContext(ToastContext);
+  if (!ctx?.controller) return null;
+  return <ToastView controller={ctx.controller} />;
 }
 
 /** Show transient feedback. Outside the provider (e.g. tests) it is a no-op. */

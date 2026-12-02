@@ -2,6 +2,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { MinTouch, Radius, VideoOverlay } from '@/constants/theme';
 import { useI18n } from '@/lib/i18n';
 
 type PooledPlayerProps = {
@@ -97,7 +98,7 @@ export function PooledPlayer({
         <MaterialIcons
           name={muted ? 'volume-off' : 'volume-up'}
           size={18}
-          color="#FFFFFF"
+          color={VideoOverlay.text}
         />
       </Pressable>
     </View>
@@ -108,7 +109,7 @@ const videoStyle: React.CSSProperties = {
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  backgroundColor: '#000',
+  backgroundColor: VideoOverlay.background,
   pointerEvents: 'none',
 };
 
@@ -121,10 +122,10 @@ const styles = StyleSheet.create({
     top: 72,
     right: 16,
     zIndex: 15,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    width: MinTouch,
+    height: MinTouch,
+    borderRadius: Radius.pill,
+    backgroundColor: VideoOverlay.scrim,
     alignItems: 'center',
     justifyContent: 'center',
   },

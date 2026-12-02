@@ -1,6 +1,7 @@
 import { Modal } from 'react-native';
 
 import { SheetPanel, type SheetProps } from '@/components/ui/sheet-panel';
+import { ToastOutlet } from '@/components/ui/toast';
 
 export type { SheetProps };
 
@@ -14,6 +15,8 @@ export function Sheet({ visible, onClose, dismissible = true, ...rest }: SheetPr
       animationType="none"
       onRequestClose={dismissible ? onClose : () => {}}>
       <SheetPanel onClose={onClose} dismissible={dismissible} {...rest} />
+      {/* The Modal draws above the app root, so toasts need their own outlet here. */}
+      <ToastOutlet />
     </Modal>
   );
 }

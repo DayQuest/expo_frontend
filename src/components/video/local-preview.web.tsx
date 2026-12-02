@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/app-text';
+import { VideoOverlay } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/lib/i18n';
 
@@ -30,7 +31,7 @@ const videoStyle: React.CSSProperties = {
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  backgroundColor: '#000',
+  backgroundColor: VideoOverlay.background,
 };
 
 const styles = StyleSheet.create({

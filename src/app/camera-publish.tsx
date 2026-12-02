@@ -2,14 +2,21 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { MaterialIcons } from '@expo/vector-icons';
+
 import { AppText } from '@/components/ui/app-text';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Screen } from '@/components/ui/screen';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { EmptyState } from '@/components/ui/state-view';
 import { TextField } from '@/components/ui/text-field';
+import { Touchable } from '@/components/ui/touchable';
 import { LocalVideoPreview } from '@/components/video/local-preview';
-import { Radius, Spacing } from '@/constants/theme';
+import { IconSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { uploadVideo } from '@/lib/api/video-upload';
+import { haptic } from '@/lib/haptics';
 import { useI18n } from '@/lib/i18n';
 import { firstParam } from '@/lib/route-params';
 import { revokeWebFile } from '@/lib/web-file-store';
@@ -96,6 +103,7 @@ export default function CameraPublishScreen() {
 
       if (result.status === 'completed') {
         if (Platform.OS === 'web') revokeWebFile(uri);
+        haptic('success');
         setSuccess(true);
         setTimeout(() => {
           // Replace onto quest tab so focus refresh can reload completion state
@@ -112,37 +120,40 @@ export default function CameraPublishScreen() {
   if (!uri) {
     return (
       <Screen contentStyle={styles.screen}>
-        <AppText variant="mediumHeader">{t('publish.missingVideo')}</AppText>
-        <Button label={t('publish.goBack')} onPress={() => router.back()} />
+        <ScreenHeader />
+        <EmptyState
+          icon="videocam-off"
+          title={t('publish.missingVideo')}
+          action={{ label: t('publish.goBack'), onPress: () => router.back() }}
+        />
       </Screen>
     );
   }
 
   return (
     <Screen scroll contentStyle={styles.screen}>
-      <Button
-        label={t('common.back')}
-        variant="subtle"
-        size="small"
-        fullWidth={false}
-        disabled={loading}
-        onPress={() => router.back()}
-      />
+      {/* Leaving mid-upload would orphan it, so back is a no-op while uploading. */}
+      <ScreenHeader onBack={() => !loading && router.back()} />
 
-      <View style={[styles.preview, { backgroundColor: palette.scnd }]}>
+      <View style={[styles.preview, { backgroundColor: palette.scnd, borderColor: palette.border }]}>
         <LocalVideoPreview uri={uri} />
       </View>
 
       {(questTitle || questDescription) && (
-        <View style={[styles.questCard, { backgroundColor: palette.prim }]}>
-          <AppText variant="smallBody" tone="body">
-            {t('publish.completing')}
-          </AppText>
+        <Card padding={Spacing.three}>
+          <View style={styles.eyebrow}>
+            <MaterialIcons name="flag" size={IconSize.sm} color={palette.body} />
+            <AppText variant="smallBody" tone="body">
+              {t('publish.completing')}
+            </AppText>
+          </View>
           <AppText variant="mediumHeader">{questTitle}</AppText>
-          <AppText variant="normalBody" tone="body">
-            {questDescription}
-          </AppText>
-        </View>
+          {questDescription ? (
+            <AppText variant="normalBody" tone="body" numberOfLines={3}>
+              {questDescription}
+            </AppText>
+          ) : null}
+        </Card>
       )}
 
       {!questUuid || questUuid === 'NONE' ? (
@@ -179,6 +190,7 @@ export default function CameraPublishScreen() {
         {hashtagInput.trim() ? (
           <Button
             label={t('publish.addHashtag')}
+            icon="add"
             variant="outline"
             size="small"
             onPress={addHashtag}
@@ -187,22 +199,36 @@ export default function CameraPublishScreen() {
         {hashtags.length > 0 ? (
           <View style={styles.tags}>
             {hashtags.map((tag) => (
-              <Button
+              <Touchable
                 key={tag}
-                label={`#${tag}`}
-                variant="subtle"
-                size="small"
-                fullWidth={false}
+                accessibilityLabel={`${t('common.remove')} #${tag}`}
+                disabled={loading}
                 onPress={() => setHashtags((prev) => prev.filter((item) => item !== tag))}
-              />
+                style={[styles.chip, { backgroundColor: palette.scnd, borderColor: palette.border }]}>
+                <AppText variant="normalBody">#{tag}</AppText>
+                <MaterialIcons name="close" size={IconSize.sm} color={palette.body} />
+              </Touchable>
             ))}
           </View>
         ) : null}
 
         {loading ? (
-          <AppText variant="smallBody" tone="body">
-            {t('publish.uploading', { percent: Math.round(progress * 100) })}
-          </AppText>
+          <View style={styles.progressWrap}>
+            <View
+              style={[styles.progressTrack, { backgroundColor: palette.scnd }]}
+              accessibilityRole="progressbar"
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}>
+              <View
+                style={[
+                  styles.progressFill,
+                  { backgroundColor: palette.primaryButton, width: `${Math.round(progress * 100)}%` },
+                ]}
+              />
+            </View>
+            <AppText variant="smallBody" tone="body">
+              {t('publish.uploading', { percent: Math.round(progress * 100) })}
+            </AppText>
+          </View>
         ) : null}
         {error ? (
           <AppText variant="smallBody" tone="danger">
@@ -234,12 +260,35 @@ const styles = StyleSheet.create({
   preview: {
     height: 280,
     borderRadius: Radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
-  questCard: {
-    borderRadius: Radius.card,
-    padding: Spacing.three,
+  eyebrow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.one,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    minHeight: 36,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.two,
+    borderRadius: Radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  progressWrap: {
+    gap: Spacing.one,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: Radius.pill,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: Radius.pill,
   },
   form: {
     gap: Spacing.three,
